@@ -8,6 +8,7 @@
   <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/th.js"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
   <style>
     body { background-color: #f5f7fa; font-family: sans-serif; }
@@ -72,8 +73,44 @@
 
   <script>
     var CONFIG = { classrooms: [], students: {}, criteria: [] };
-    var TODAY = new Date().toISOString().split('T')[0];
+    function getLocalDateStr(d) {
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+    var TODAY = getLocalDateStr(new Date());
     var PREFILL = { date: null, room: null };
+
+    function initThaiDatePicker(selector, defaultDate, onChangeCallback) {
+      const convertToBE = function(instance) {
+        if (instance.altInput && instance.altInput.value) {
+          const parts = instance.altInput.value.split(' ');
+          if (parts.length === 3 && !parts[2].includes('พ.ศ.')) {
+            const year = parseInt(parts[2], 10) + 543;
+            instance.altInput.value = `${parts[0]} ${parts[1]} ${year}`;
+          }
+        }
+      };
+
+      return flatpickr(selector, {
+        dateFormat: "Y-m-d",
+        altInput: true,
+        altFormat: "j F Y",
+        locale: "th",
+        defaultDate: defaultDate,
+        allowInput: false,
+        onReady: function(selectedDates, dateStr, instance) {
+          convertToBE(instance);
+        },
+        onChange: function(selectedDates, dateStr, instance) {
+          convertToBE(instance);
+          if (typeof onChangeCallback === 'function') {
+            onChangeCallback(selectedDates, dateStr, instance);
+          }
+        }
+      });
+    }
 
     function getGoogleScript() {
       if (typeof google !== 'undefined' && google.script) return google.script.run;
@@ -87,13 +124,7 @@
       PREFILL.date = params.get('date');
       PREFILL.room = params.get('room');
 
-      // Flatpickr
-      flatpickr("#input-date", {
-        dateFormat: "Y-m-d",
-        defaultDate: PREFILL.date || TODAY,
-        locale: "th",
-        allowInput: false
-      });
+      initThaiDatePicker("#input-date", PREFILL.date || TODAY, null);
 
       // ตรวจ login
       let teacherData = localStorage.getItem('teacher');
@@ -127,6 +158,23 @@
         }).getCleaningConfig();
       }
     });
+    // ฟังก์ชันสลับสีปุ่มเช็คเขตพื้นที่
+    function selectCleaningStatus(btn) {
+      const row = $(btn).closest('tr');
+      const hiddenInput = row.find('.student-status-value');
+      const selectedStatus = $(btn).data('status');
+
+      // 1. อัปเดตค่าลง input ที่ซ่อนไว้
+      hiddenInput.val(selectedStatus);
+
+      // 2. รีเซ็ตปุ่มทั้งหมดในแถวให้เป็นสีเทา
+      row.find('.status-btn').removeClass('bg-emerald-500 text-white border-emerald-500 shadow-sm bg-rose-500 text-white border-rose-500 shadow-sm bg-blue-500 text-white border-blue-500 shadow-sm').addClass('bg-gray-50 text-gray-400 border-gray-200');
+
+      // 3. เปลี่ยนสีปุ่มที่ถูกกด
+      if (selectedStatus === 'ทำ') $(btn).removeClass('bg-gray-50 text-gray-400 border-gray-200').addClass('bg-emerald-500 text-white border-emerald-500 shadow-sm');
+      else if (selectedStatus === 'ไม่ทำ') $(btn).removeClass('bg-gray-50 text-gray-400 border-gray-200').addClass('bg-rose-500 text-white border-rose-500 shadow-sm');
+      else if (selectedStatus === 'ลา') $(btn).removeClass('bg-gray-50 text-gray-400 border-gray-200').addClass('bg-blue-500 text-white border-blue-500 shadow-sm');
+    }
 
     function formatDateThai(dateStr) {
       try {
@@ -223,12 +271,16 @@
           <tr class="border-b border-gray-50 hover:bg-blue-50/40">
             <td class="p-3 text-center text-gray-600">${s.no}</td>
             <td class="p-3 text-gray-800 font-medium">${s.name}</td>
-            <td class="p-3 text-center">
-              <select class="student-status w-full px-3 py-1.5 border border-gray-200 rounded-xl text-sm bg-white font-medium" data-student-id="${s.student_id}">
-                <option value="ทำ">ทำ</option>
-                <option value="ไม่ทำ">ไม่ทำ</option>
-                <option value="ลา">ลา</option>
-              </select>
+                        <td class="p-3 text-center align-middle">
+              <!-- ซ่อน Input ไว้เก็บค่าสถานะ -->
+              <input type="hidden" class="student-status-value" data-student-id="${s.student_id}" value="ทำ">
+              
+              <!-- ปุ่มกด 3 สถานะ สไตล์เดียวกับหน้าเช็คแถว -->
+              <div class="flex gap-1 status-btn-group flex-nowrap w-full">
+                <button type="button" class="status-btn flex-1 py-2 px-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 bg-emerald-500 text-white border-emerald-500 shadow-sm" data-status="ทำ" onclick="selectCleaningStatus(this)">ทำ</button>
+                <button type="button" class="status-btn flex-1 py-2 px-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 bg-gray-50 text-gray-400 border-gray-200 hover:bg-gray-100" data-status="ไม่ทำ" onclick="selectCleaningStatus(this)">ไม่ทำ</button>
+                <button type="button" class="status-btn flex-1 py-2 px-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 bg-gray-50 text-gray-400 border-gray-200 hover:bg-gray-100" data-status="ลา" onclick="selectCleaningStatus(this)">ลา</button>
+              </div>
             </td>
             <td class="p-3">
               <input type="text" class="student-role w-full px-3 py-1.5 border border-gray-200 rounded-xl text-sm bg-white" placeholder="เช่น กวาดพื้น">
@@ -250,13 +302,15 @@
           if (hasExisting) {
             $("#existing-badge").removeClass('hidden');
 
-            // Pre-fill students
+                        // Pre-fill students (สถานะ)
             if (Array.isArray(studentData)) {
               studentData.forEach(sd => {
-                const sel = $(`.student-status[data-student-id="${sd.student_id}"]`);
-                if (sel.length) {
-                  sel.val(sd.status);
-                  sel.closest('tr').find('.student-role').val(sd.role || '');
+                const row = $(`.student-status-value[data-student-id="${sd.student_id}"]`).closest('tr');
+                if (row.length) {
+                  row.find('.student-role').val(sd.role || '');
+                  // จำลองการกดปุ่มเพื่อให้สีเปลี่ยนตามข้อมูลเก่า
+                  const btn = row.find(`.status-btn[data-status="${sd.status}"]`);
+                  if (btn.length) selectCleaningStatus(btn[0]);
                 }
               });
             }
@@ -297,14 +351,14 @@
       }
 
       const studentData = [];
-      $('.student-status').each(function () {
-        const sid = $(this).data('student-id');
-        const status = $(this).val();
+            $('.student-status-value').each(function() {
+        const studentId = $(this).data('student-id');
+        const status = $(this).val(); // ดึงค่าจาก input ที่ซ่อนไว้
         const role = $(this).closest('tr').find('.student-role').val();
-        const found = (CONFIG.students[classroomId] || []).find(s => String(s.student_id) === String(sid));
+        const student = (CONFIG.students[classroomId] || []).find(s => String(s.student_id) === String(studentId));
         studentData.push({
-          student_id: sid,
-          name: found ? found.name : sid,
+          student_id: studentId,
+          name: student ? student.name : studentId,
           status: status,
           role: role || ''
         });
