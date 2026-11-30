@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Script - ระบบเช็คชื่อเข้าเรียนรายวิชา</title>
+</head>
+<body>
+  <script>
+    function openSubjectAttendanceModal() {
+      // สร้าง modal ครั้งแรกเท่านั้น
+      if ($('#subject-attendance-modal').length === 0) {
+        $('body').append(`<div id="subject-attendance-modal"
+             class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+             style="display:none;">
+          <div class="app-card w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden bg-white shadow-2xl rounded-3xl">
+            <div class="flex justify-between items-center p-5 bg-gradient-to-r from-orange-500 to-amber-600 text-white">
+              <h2 class="text-lg font-bold">📚 เช็คชื่อเข้าเรียนรายวิชา</h2>
+              <button type="button"
+                      class="text-white hover:text-gray-200 text-2xl font-bold leading-none"
+                      onclick="$('#subject-attendance-modal').hide()">×</button>
+            </div>
+            <div class="relative flex-grow w-full" style="height: 80vh;">
+              <iframe id="subject-attendance-frame" class="w-full h-full border-none"></iframe>
+            </div>
+          </div>
+        </div>`);
+      }
+
+      $.LoadingOverlay("show", { text: "กำลังโหลดระบบเช็คชื่อรายวิชา..." });
+
+      google.script.run
+        .withSuccessHandler(function (url) {
+          const iframe = document.getElementById('subject-attendance-frame');
+          // ใส่ cache-buster เพื่อบังคับ reload ทุกครั้งที่เปิด
+          iframe.src = url + '?page=subject_attendance&t=' + Date.now();
+
+          iframe.onload = function () {
+            $.LoadingOverlay("hide");
+            $('#subject-attendance-modal').css('display', 'flex');
+          };
+        })
+        .withFailureHandler(function (err) {
+          $.LoadingOverlay("hide");
+          Swal.fire('Error', 'ไม่สามารถโหลดหน้าต่างเช็คชื่อรายวิชาได้: ' + err.message, 'error');
+        })
+        .getScriptUrl();
+    }
+function loadSch(d){
+  const teacher = JSON.parse(localStorage.getItem('teacher')||{}).email||localStorage.getItem('teacher')?.username;
+  if(!teacher){Swal.fire('ผิด','ไม่พบข้อมูลครู','error');return}
+  openSubjectAttendanceModal();
+  google.script.run.withSuccessHandler(function(res){
+    const select = $('#subject-schedule-select');
+    select.html('<option value="">-- กำลังโหลด... --</option>');
+    if(res && res.status==='success'){
+      const data = res.data || [];
+      select.empty().append('<option value="">-- กรุณาเลือกคาบสอน --</option>');
+      if(!data.length){
+        select.html('<option value="">-- ไม่มีตารางสอน --</option>');
+        return;
+      }
+      data.forEach((s,i)=>{
+        let c=s.subjectCode?` (${s.subjectCode})`:'';
+        let r="";
+        if(s.gradeLevel&&s.room)r=` - ${s.gradeLevel}/${s.room}`;
+        else if(s.gradeLevel||s.room)r=` - ${s.gradeLevel||s.room}`;
+        select.append(`<option value="${i}">คาบที่ ${s.period} : ${s.subjectName}${c}${r}</option>`);
+      });
+    }else{
+      select.html('<option value="">-- โหลดไม่สำเร็จ --</option>');
+      Swal.fire('ผิด',(res&&res.message)||'ไม่สามารถโหลดได้','error');
+    }
+  }).getTeacherSubjectSchedule(teacher,d);
+}
+  </script>
+</body>
+</html>

@@ -8,13 +8,15 @@
   <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-  <script src="https://npmcdn.com/flatpickr/dist/l10n/th.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/th.js"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
   <style>
-    body { background-color: #f5f5f5; font-family: sans-serif; }
+    body { background-color: #f5f5f5; font-family: 'Sarabun', sans-serif; }
     .app-card { background-color: #ffffff; border-radius: 28px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.04); }
     input[type="text"], select { border-radius: 20px !important; background-color: #f9fafb !important; border: 1px solid #e5e7eb !important; padding: 10px 16px !important; }
-    .btn-save { background: linear-gradient(135deg, #f97316, #ea580c); color: white; border-radius: 40px; padding: 12px 24px; font-weight: bold; }
+    input[type="text"]:focus, select:focus { background-color: #fff !important; border-color: #2563eb !important; box-shadow: 0 0 0 3px rgba(37,99,235,0.15) !important; outline: none !important; }
+    .btn-save { background: linear-gradient(135deg, #2563eb, #1e40af); color: white; border-radius: 40px; padding: 12px 24px; font-weight: bold; box-shadow: 0 4px 12px rgba(37,99,235,0.3); transition: all 0.2s; border: none; cursor: pointer; }
+    .btn-save:active { transform: scale(0.96); }
 
     /* ==== Status Radio Buttons ==== */
     .status-radio-group {
@@ -46,6 +48,11 @@
     .status-radio:checked + .status-label[data-status="ลา"]   { background: #3b82f6; color: #fff; border-color: #3b82f6; box-shadow: 0 2px 8px rgba(59,130,246,0.35); }
     .status-radio:checked + .status-label[data-status="สาย"]  { background: #eab308; color: #fff; border-color: #eab308; box-shadow: 0 2px 8px rgba(234,179,8,0.35); }
     .status-radio:checked + .status-label[data-status="ป่วย"] { background: #a855f7; color: #fff; border-color: #a855f7; box-shadow: 0 2px 8px rgba(168,85,247,0.35); }
+
+    @media (max-width: 640px) {
+      .status-label { padding: 6px 10px; font-size: 11px; min-width: 44px; }
+      .status-radio-group { gap: 4px; }
+    }
   </style>
 </head>
 <body class="p-4">
@@ -76,16 +83,16 @@
           <p id="class-info-sub" class="text-xs text-gray-500"></p>
           <p id="existing-hint" class="text-xs text-emerald-600 font-semibold mt-1 hidden">✏️ มีการบันทึกไว้แล้ว — แก้ไขได้เลย</p>
         </div>
-        <button id="mark-all-present" class="bg-emerald-50 text-emerald-600 border border-emerald-200 px-4 py-2 rounded-xl text-xs font-bold">✓ มาทั้งหมด</button>
+        <button id="mark-all-present" class="bg-emerald-50 text-emerald-600 border border-emerald-200 px-4 py-2 rounded-xl text-xs font-bold active:scale-95">✓ มาทั้งหมด</button>
       </div>
 
       <div class="overflow-x-auto rounded-2xl border border-gray-100 mb-4">
         <table class="w-full border-collapse text-sm">
           <thead>
-            <tr class="bg-orange-500 text-white">
+            <tr class="bg-blue-700 text-white">
               <th class="p-3 text-center w-16">เลขที่</th>
               <th class="p-3 text-left">ชื่อ-สกุล</th>
-              <th class="p-3 text-center" style="min-width: 300px;">สถานะ</th>
+              <th class="p-3 text-center" style="min-width: 320px;">สถานะ</th>
               <th class="p-3 text-left w-44">หมายเหตุ</th>
             </tr>
           </thead>
@@ -93,65 +100,102 @@
         </table>
       </div>
 
-      <button id="save-subject-attendance-btn" class="w-full btn-save shadow-lg shadow-orange-500/20">💾 บันทึกผลการเข้าเรียน</button>
+      <button id="save-subject-attendance-btn" class="w-full btn-save shadow-lg shadow-blue-500/20">💾 บันทึกผลการเข้าเรียน</button>
     </div>
   </div>
 
   <script>
+        // ✅ ฟังก์ชันสร้างวันที่แบบ Timezone ท้องถิ่น
+    function getLocalDateStr(d) {
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
     let currentScheduleList = [];
     let selectedSchedule = null;
     let currentDateStr = '';
-    let scheduleRequestId = 0;
-    let scheduleTimeoutId = null;
+    let currentRequestId = 0;   // ✅ track request สำหรับ stale response
+
+    function initThaiDatePicker(selector, defaultDate, onChangeCallback) {
+      const convertToBE = function(instance) {
+        if (instance.altInput && instance.altInput.value) {
+          const parts = instance.altInput.value.split(' ');
+          if (parts.length === 3 && !parts[2].includes('พ.ศ.')) {
+            const year = parseInt(parts[2], 10) + 543;
+            instance.altInput.value = `${parts[0]} ${parts[1]} ${year}`;
+          }
+        }
+      };
+
+      return flatpickr(selector, {
+        dateFormat: "Y-m-d",
+        altInput: true,
+        altFormat: "j F Y",
+        locale: "th",
+        defaultDate: defaultDate,
+        allowInput: false,
+        onReady: function(selectedDates, dateStr, instance) {
+          convertToBE(instance);
+        },
+        onChange: function(selectedDates, dateStr, instance) {
+          convertToBE(instance);
+          if (typeof onChangeCallback === 'function') {
+            onChangeCallback(selectedDates, dateStr, instance);
+          }
+        }
+      });
+    }
 
     $(document).ready(function() {
+      // ✅ อ่าน URL params (date, subject) — มาจาก weekly summary
       const params = new URLSearchParams(window.location.search);
       const preselectDate = params.get('date');
       const preselectSubject = params.get('subject');
-      const targetDate = preselectDate || new Date().toISOString().split('T')[0];
+      const targetDate = preselectDate || getLocalDateStr(new Date());
       currentDateStr = targetDate;
 
-      flatpickr("#subject-date", {
-        dateFormat: "Y-m-d",
-        defaultDate: targetDate,
-        locale: "th",
-        allowInput: true,
-        onChange: function(selectedDates, dateStr) {
-          if (!dateStr || dateStr === currentDateStr) return;
+      initThaiDatePicker("#subject-date", targetDate, function(selectedDates, dateStr) {
+          if (!dateStr) return;
+          // ✅ allow reload if list empty
+          if (dateStr === currentDateStr && currentScheduleList.length > 0) return;
           currentDateStr = dateStr;
-          loadTeacherSchedule(dateStr);
-        }
+          loadTeacherSchedule(dateStr, 0, null);
       });
 
-      loadTeacherSchedule(targetDate, preselectSubject);
+      // ✅ โหลดครั้งแรก + preselect ถ้ามี
+      loadTeacherSchedule(targetDate, 0, preselectSubject);
     });
 
-    function loadTeacherSchedule(dateStr, preselectSubject, retryCount) {
-      retryCount = Number.isInteger(retryCount) && retryCount >= 0 ? retryCount : 0;
-      const requestId = ++scheduleRequestId;
-      if (scheduleTimeoutId !== null) {
-        clearTimeout(scheduleTimeoutId);
-        scheduleTimeoutId = null;
-      }
-
-      let teacher = {};
+    function formatDateThai(dateStr) {
       try {
-        teacher = JSON.parse(localStorage.getItem('teacher') || '{}') || {};
-      } catch (error) {
-        console.warn('[loadTeacherSchedule] Teacher data is unavailable.');
-      }
-      const teacherEmail = teacher.email || teacher.username;
-      const select = $('#subject-schedule-select');
-      const setSelectMessage = function(message) {
-        select.empty().append($('<option>', { value: '', text: message }));
-      };
+        if (!dateStr) return '';
+        const months = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+        const [y,m,d] = dateStr.split('-');
+        return `${parseInt(d)} ${months[parseInt(m)-1]} ${parseInt(y)+543}`;
+      } catch(e) { return dateStr; }
+    }
 
-      console.log('[loadTeacherSchedule] date =', dateStr, 'retry =', retryCount);
+    // === 1. โหลดตารางสอนตามวันที่ + Loading + Retry + Request ID ===
+    function loadTeacherSchedule(dateStr, retryCount, preselectSubject) {
+      retryCount = retryCount || 0;
+      const requestId = ++currentRequestId;
+
+      const teacher = JSON.parse(localStorage.getItem('teacher') || '{}');
+      const teacherEmail = teacher.email || teacher.username;
+
+      console.log(`[loadTeacherSchedule] id=${requestId} date=${dateStr} retry=${retryCount} email=${teacherEmail}`);
 
       if (!teacherEmail) {
         Swal.fire('ผิดพลาด', 'ไม่พบข้อมูลครูผู้ใช้ระบบ', 'error');
         return;
       }
+
+      const select = $('#subject-schedule-select');
+      select.html('<option value="">-- กำลังโหลด... --</option>');
+      $('#subject-attendance-container').addClass('hidden');
+      selectedSchedule = null;
+      currentScheduleList = [];
 
       Swal.fire({
         title: retryCount > 0 ? `กำลังลองใหม่ (ครั้งที่ ${retryCount + 1})...` : 'กำลังโหลดตารางสอน...',
@@ -161,161 +205,154 @@
         didOpen: () => Swal.showLoading()
       });
 
-      setSelectMessage('-- กำลังโหลด... --');
-      $('#subject-attendance-container').addClass('hidden');
-      selectedSchedule = null;
-      currentScheduleList = [];
-
-      // Fire before the Apps Script execution limit so a hung request can be retried.
-      scheduleTimeoutId = setTimeout(function() {
-        if (requestId !== scheduleRequestId) return;
-        scheduleTimeoutId = null;
-        Swal.close();
-        handleScheduleTimeout(dateStr, preselectSubject, retryCount, 'รอการตอบกลับเกิน 25 วินาที', requestId, setSelectMessage);
+      // ✅ Timeout guard 25 วินาที (ก่อน Apps Script จะตัดที่ 30 วิ)
+      const timeoutId = setTimeout(() => {
+        if (requestId !== currentRequestId) return;
+        if (Swal.isVisible()) {
+          Swal.close();
+          handleScheduleTimeout(dateStr, retryCount, 'Timeout (25s)', preselectSubject);
+        }
       }, 25000);
 
       google.script.run
         .withSuccessHandler(function(res) {
-          if (requestId !== scheduleRequestId) return;
-          if (scheduleTimeoutId !== null) {
-            clearTimeout(scheduleTimeoutId);
-            scheduleTimeoutId = null;
+          clearTimeout(timeoutId);
+
+          // ✅ ignore stale response
+          if (requestId !== currentRequestId) {
+            console.warn(`[loadTeacherSchedule] Ignoring STALE response id=${requestId} (current=${currentRequestId})`);
+            return;
           }
 
-          const responseType = typeof res;
-          const responseStatus = res && responseType === 'object' ? res.status : undefined;
-          console.log('[getTeacherSubjectSchedule] response type/status:', responseType, responseStatus);
+          console.log(`[loadTeacherSchedule] Response id=${requestId}:`, res);
           Swal.close();
 
+          // ✅ handle null/undefined
           if (res === null || res === undefined) {
-            handleScheduleTimeout(dateStr, preselectSubject, retryCount, 'Server ไม่ส่งข้อมูลกลับมา', requestId, setSelectMessage);
+            if (retryCount < 2) {
+              console.log(`Auto-retry ${retryCount + 1}/2 in 1s...`);
+              setTimeout(() => {
+                if (requestId === currentRequestId) loadTeacherSchedule(dateStr, retryCount + 1, preselectSubject);
+              }, 1000);
+              return;
+            }
+            select.html('<option value="">-- Server ไม่ตอบสนอง --</option>');
+            handleScheduleTimeout(dateStr, retryCount, 'ไม่ได้รับข้อมูล', preselectSubject);
             return;
           }
 
           if (typeof res === 'string') {
-            setSelectMessage('-- Server ส่งข้อมูลผิดรูปแบบ --');
+            console.error('Server returned string:', res.substring(0, 200));
+            select.html('<option value="">-- Server ส่งข้อมูลผิดรูปแบบ --</option>');
             Swal.fire({
               icon: 'error',
               title: 'ข้อมูลผิดรูปแบบ',
-              text: res.substring(0, 300),
-              confirmButtonText: 'รับทราบ'
-            });
-            return;
-          }
-
-          if (typeof res !== 'object' || Array.isArray(res) || !Object.prototype.hasOwnProperty.call(res, 'status')) {
-            setSelectMessage('-- Server ส่งข้อมูลผิดรูปแบบ --');
-            Swal.fire({
-              icon: 'error',
-              title: 'ข้อมูลผิดรูปแบบ',
-              text: 'Server ส่ง response ที่ไม่มี status หรือมีรูปแบบไม่ถูกต้อง',
+              html: `<div class="text-xs text-left bg-gray-100 p-2 rounded max-h-40 overflow-y-auto">${res.substring(0, 300)}</div>`,
               confirmButtonText: 'รับทราบ'
             });
             return;
           }
 
           if (res.status === 'success') {
-            if (!Array.isArray(res.data)) {
-              setSelectMessage('-- Server ส่งข้อมูลผิดรูปแบบ --');
-              Swal.fire({
-                icon: 'error',
-                title: 'ข้อมูลผิดรูปแบบ',
-                text: 'ข้อมูลตารางสอนจาก Server ไม่ถูกต้อง',
-                confirmButtonText: 'รับทราบ'
-              });
-              return;
-            }
-
-            currentScheduleList = res.data.filter(function(schedule) {
-              return schedule && typeof schedule === 'object' && !Array.isArray(schedule);
-            });
-            select.empty().append($('<option>', { value: '', text: '-- กรุณาเลือกคาบสอน --' }));
+            currentScheduleList = res.data || [];
+            select.empty().append('<option value="">-- กรุณาเลือกคาบสอน --</option>');
 
             if (currentScheduleList.length === 0) {
               const hint = res.message ? ` (${res.message})` : '';
-              setSelectMessage(`-- ไม่มีตารางสอนในวันนี้${hint} --`);
+              select.html(`<option value="">-- ไม่มีตารางสอนในวันนี้${hint} --</option>`);
               return;
             }
 
             let preselectIndex = -1;
-            currentScheduleList.forEach(function(sch, index) {
-              let roomText = '';
+            currentScheduleList.forEach((sch, index) => {
+              let codeText = sch.subjectCode ? ` (${sch.subjectCode})` : '';
+              let roomText = "";
               if (sch.gradeLevel && sch.room) roomText = ` - ${sch.gradeLevel}/${sch.room}`;
               else if (sch.gradeLevel || sch.room) roomText = ` - ${sch.gradeLevel || sch.room}`;
-              const codeText = sch.subjectCode ? ` (${sch.subjectCode})` : '';
-              const optionText = `คาบที่ ${sch.period} : ${sch.subjectName || ''}${codeText}${roomText}`;
-              select.append($('<option>', { value: String(index), text: optionText }));
-              if (preselectSubject && sch.subjectCode === preselectSubject && preselectIndex === -1) {
+              select.append(`<option value="${index}">คาบที่ ${sch.period} : ${sch.subjectName}${codeText}${roomText}</option>`);
+
+              // ✅ หา index ที่ตรงกับ preselect (เฉพาะครั้งแรก)
+              if (preselectSubject && preselectIndex === -1 && sch.subjectCode === preselectSubject) {
                 preselectIndex = index;
               }
             });
-            if (preselectIndex >= 0) select.val(String(preselectIndex)).trigger('change');
+
+            // ✅ Auto-select ถ้ามี preselect
+            if (preselectIndex >= 0) {
+              select.val(String(preselectIndex)).trigger('change');
+            }
+
+            console.log(`✅ [loadTeacherSchedule] Rendered ${currentScheduleList.length} periods for ${dateStr}`);
           } else {
-            const errMsg = typeof res.message === 'string' && res.message
-              ? res.message
-              : 'response ไม่ถูกต้อง (status: ' + String(res.status) + ')';
-            setSelectMessage('-- โหลดไม่สำเร็จ: ' + errMsg + ' --');
-            Swal.fire({
-              icon: 'error',
-              title: 'ผิดพลาด',
-              text: 'ไม่สามารถโหลดตารางสอนได้: ' + errMsg
-            });
+            const errMsg = res.message || 'response ไม่ถูกต้อง';
+            select.html(`<option value="">-- โหลดไม่สำเร็จ: ${errMsg} --</option>`);
+            Swal.fire('ผิดพลาด', 'ไม่สามารถโหลดตารางสอนได้: ' + errMsg, 'error');
           }
         })
         .withFailureHandler(function(err) {
-          if (requestId !== scheduleRequestId) return;
-          if (scheduleTimeoutId !== null) {
-            clearTimeout(scheduleTimeoutId);
-            scheduleTimeoutId = null;
-          }
-          console.error('[getTeacherSubjectSchedule] Request failed.');
-          const msg = (err && typeof err.message === 'string') ? err.message : 'Unknown error';
+          clearTimeout(timeoutId);
+          if (requestId !== currentRequestId) return;
+
+          console.error('[loadTeacherSchedule] FAILED:', err);
           Swal.close();
-          handleScheduleTimeout(dateStr, preselectSubject, retryCount, msg, requestId, setSelectMessage);
+
+          if (retryCount < 1) {
+            setTimeout(() => {
+              if (requestId === currentRequestId) loadTeacherSchedule(dateStr, retryCount + 1, preselectSubject);
+            }, 1000);
+            return;
+          }
+
+          const msg = (err && err.message) ? err.message : 'Unknown error';
+          select.html(`<option value="">-- โหลดไม่สำเร็จ: ${msg} --</option>`);
+          Swal.fire('ผิดพลาด', 'ไม่สามารถโหลดตารางสอนได้: ' + msg, 'error');
         })
         .getTeacherSubjectSchedule(teacherEmail, dateStr);
     }
 
-    function handleScheduleTimeout(dateStr, preselectSubject, retryCount, errMsg, requestId, setSelectMessage) {
-      if (requestId !== scheduleRequestId) return;
-      setSelectMessage('-- Server ไม่ตอบสนอง --');
+    // ✅ Timeout handler — แจ้ง error + auto-retry
+    function handleScheduleTimeout(dateStr, retryCount, errMsg, preselectSubject) {
+      const select = $('#subject-schedule-select');
+      select.html('<option value="">-- Server ไม่ตอบสนอง --</option>');
 
       if (retryCount < 1) {
         Swal.fire({
           icon: 'warning',
           title: 'Server ตอบสนองช้า',
-          text: errMsg || 'Apps Script กำลังเริ่มทำงานใหม่ ลองอีกครั้งอัตโนมัติ',
+          html: `
+            <div class="text-sm">
+              <p>ครั้งแรกใช้เวลานานเกิน 25 วินาที</p>
+              <p class="text-xs text-gray-500 mt-1">${errMsg || 'Apps Script กำลัง cold start — ลองอีกครั้งจะเร็วขึ้น'}</p>
+            </div>
+          `,
           timer: 2000,
           showConfirmButton: false
-        }).then(function() {
-          if (requestId === scheduleRequestId) {
-            loadTeacherSchedule(dateStr, preselectSubject, retryCount + 1);
-          }
+        }).then(() => {
+          loadTeacherSchedule(dateStr, retryCount + 1, preselectSubject);
         });
-        return;
+      } else {
+        Swal.fire({
+          icon: 'error',
+          title: 'ไม่สามารถโหลดได้',
+          html: `
+            <div class="text-sm text-left">
+              <p>ลองแล้ว ${retryCount + 1} ครั้ง ยังไม่สำเร็จ</p>
+              <p class="text-xs text-gray-500 mt-2">สาเหตุที่เป็นไปได้:</p>
+              <ul class="text-xs list-disc pl-5 mt-1 text-gray-600">
+                <li>Apps Script quota เต็มวันนี้</li>
+                <li>Timetable มีข้อมูลใหญ่มาก</li>
+                <li>Network ขาดการเชื่อมต่อ</li>
+              </ul>
+              <p class="text-xs mt-2"><b>แนะนำ:</b> รอ 1-2 นาที แล้วกดลองใหม่</p>
+            </div>
+          `,
+          confirmButtonText: 'ลองอีกครั้ง',
+          showCancelButton: true,
+          cancelButtonText: 'ปิด'
+        }).then(r => {
+          if (r.isConfirmed) loadTeacherSchedule(dateStr, 0, preselectSubject);
+        });
       }
-
-      Swal.fire({
-        icon: 'error',
-        title: 'ไม่สามารถโหลดได้',
-        text: errMsg ? 'ลองแล้ว 2 ครั้ง: ' + errMsg : 'ลองแล้ว 2 ครั้ง กรุณารอแล้วกดลองใหม่',
-        confirmButtonText: 'ลองอีกครั้ง',
-        showCancelButton: true,
-        cancelButtonText: 'ปิด'
-      }).then(function(result) {
-        if (requestId === scheduleRequestId && result.isConfirmed) {
-          loadTeacherSchedule(dateStr, preselectSubject, 0);
-        }
-      });
-    }
-
-    function formatDateThai(dateStr) {
-      try {
-        if (!dateStr) return '';
-        const months = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
-        const [y,m,d] = dateStr.split('-');
-        return `${parseInt(d)} ${months[parseInt(m)-1]} ${parseInt(y)+543}`;
-      } catch(e) { return dateStr; }
     }
 
     // === 2. เลือกคาบสอน → โหลดนักเรียน + ข้อมูลที่เคยบันทึก ===
@@ -341,6 +378,18 @@
       // ขั้นที่ 1: ดึงรายชื่อนักเรียน
       google.script.run
         .withSuccessHandler(function(resStudents) {
+          if (resStudents && resStudents.error) {
+            Swal.close();
+            Swal.fire({
+              icon: 'error',
+              title: 'ไม่พบข้อมูล',
+              text: resStudents.error,
+              confirmButtonText: 'ตกลง'
+            });
+            renderStudentTable(sch, { students: [] }, null, dateStr);
+            return;
+          }
+
           // ขั้นที่ 2: ดึงข้อมูลที่เคยบันทึกไว้ (ถ้ามี)
           google.script.run
             .withSuccessHandler(function(resAtt) {
@@ -394,6 +443,7 @@
         return;
       }
 
+      // ✅ 5 statuses (มา / ขาด / ลา / สาย / ป่วย)
       const statuses = ['มา', 'ขาด', 'ลา', 'สาย', 'ป่วย'];
 
       students.forEach((s, idx) => {
@@ -413,7 +463,7 @@
         }).join('');
 
         tbody.append(`
-          <tr class="border-b border-gray-50 hover:bg-orange-50/40">
+          <tr class="border-b border-gray-50 hover:bg-blue-50/40">
             <td class="p-3 text-center text-gray-600">${s.no || (idx + 1)}</td>
             <td class="p-3 text-gray-800 font-medium">${s.name}</td>
             <td class="p-3 text-center">
@@ -448,22 +498,36 @@
 
       const studentsPayload = [];
       const seen = new Set();
+      const studentRows = $('#subject-student-tbody tr').filter(function() {
+        return $(this).find('.status-radio').length > 0;
+      });
+      let invalidRows = 0;
 
-      $('input[type="radio"].status-radio:checked').each(function() {
-        const sid = String($(this).data('student-id'));
-        if (seen.has(sid)) return;
+      studentRows.each(function() {
+        const row = $(this);
+        const selectedStatus = row.find('.status-radio:checked').first();
+        const sid = String(selectedStatus.attr('data-student-id') || '').trim();
+        if (!selectedStatus.length || !sid || seen.has(sid)) {
+          invalidRows++;
+          return;
+        }
         seen.add(sid);
 
-        const status = $(this).val();
-        const row = $(this).closest('tr');
+        const status = selectedStatus.val();
         const note = row.find('.student-attend-note').val() || '';
-        const studentName = row.find('td:nth-child(2)').text().trim();
+        const studentName = row.find('td').eq(1).text().trim();
 
         studentsPayload.push({ student_id: sid, name: studentName, status, note });
       });
 
-      if (studentsPayload.length === 0) {
+      console.log('Payload:', studentsPayload);
+
+      if (studentRows.length === 0) {
         Swal.fire('ไม่มีข้อมูลนักเรียน', 'กรุณาโหลดรายชื่อก่อนบันทึก', 'warning');
+        return;
+      }
+      if (invalidRows > 0 || studentsPayload.length !== studentRows.length) {
+        Swal.fire('เลือกสถานะไม่ครบ', 'กรุณาตรวจสอบสถานะของนักเรียนทุกแถวก่อนบันทึก', 'warning');
         return;
       }
 
@@ -474,9 +538,12 @@
         teacherEmail: teacherEmail,
         gradeLevel: selectedSchedule.gradeLevel,
         room: selectedSchedule.room,
+        classroomId: selectedSchedule.classroomId,
         students: studentsPayload
       };
 
+      const saveButton = $('#save-subject-attendance-btn');
+      saveButton.prop('disabled', true);
       Swal.fire({
         title: 'กำลังบันทึก...',
         allowOutsideClick: false,
@@ -486,24 +553,31 @@
 
       google.script.run
         .withSuccessHandler(function(res) {
-          Swal.close();
+          console.log('Save Response:', res); // ดูใน Console ว่าหลังบ้านตอบอะไรกลับมา
+          
           if (res && res.status === 'success') {
+            saveButton.prop('disabled', false);
             Swal.fire({
               title: 'สำเร็จ',
-              text: (res.message || 'บันทึกเรียบร้อย') + ' — ' + formatDateThai(date),
+              html: `${res.message || 'บันทึกเรียบร้อย'}<br><small class="text-gray-500">${formatDateThai(date)}</small>`,
               icon: 'success',
               timer: 2000,
               showConfirmButton: false
             }).then(() => {
+              // รีเฟรชข้อมูลในตารางใหม่เพื่อให้เห็นสถานะล่าสุด
               if (selectedSchedule) loadClassroomStudents(selectedSchedule, date);
             });
           } else {
+            saveButton.prop('disabled', false);
+            Swal.close();
             Swal.fire('เกิดข้อผิดพลาด', res ? res.message : 'ไม่สามารถบันทึกได้', 'error');
           }
         })
         .withFailureHandler(function(err) {
+          console.error('Save Error:', err);
+          saveButton.prop('disabled', false);
           Swal.close();
-          Swal.fire('ผิดพลาด', err.message, 'error');
+          Swal.fire('ผิดพลาด', err && err.message ? err.message : 'ไม่สามารถเชื่อมต่อเพื่อบันทึกได้', 'error');
         })
         .saveSubjectAttendance(JSON.stringify(payload));
     });
