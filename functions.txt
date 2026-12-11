@@ -1,0 +1,132 @@
+function doGet(e) {
+function getScriptUrl() {
+function include(filename) {
+function getSpreadsheet(mode = DEFAULT_SPREADSHEET_MODE) {
+function getOrCreateSheet(sheetName, mode = DEFAULT_SPREADSHEET_MODE) {
+function createResponse(status, message, data = null, error = null) {
+function getCachedTimetableData() {
+function normalizePeriod(cellValue, displayValue, locale) {
+function clearTimetableCache() {
+function refreshTimetableCache() {
+function getTeacherRole(username) {
+function hasPermission(role, permission) {
+function requirePermission(username, roleList) {
+function createTeacherSession_(username) {
+function revokeTeacherSession(sessionToken) {
+function getTeacherSessionActor_(sessionToken) {
+function getStudentCouncilInfo(studentId) {
+function getActorInfo(username) {
+function getLoginData(username, password, mode) {
+function resolveTeacherImageUrl_(imageUrl) {
+function getTeacherImageUrl(username, sessionToken) {
+function loginTeacher(username, password) {
+function loginStudent(studentId, password) {
+function getConfig(spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getStudentAnalysisUrl() {
+function getStatusList(spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getTeachers(spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getPeriods(spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getClassrooms(teacherClassroomIds = [], spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getStudents(classroomIds, spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getAllStudents(spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getClassroomStudents(classroomId) {
+function formatDateStr(d) {
+function getCleanedAttendanceRows(data) {
+function getCleanedCleaningRows(data) {
+function getAttendance(date, period, roomId, spreadsheetMode) {
+function getStudentsAndAttendance(classroomId, date, period, spreadsheetMode) {
+function getAttendanceRange(startDate, endDate, period, spreadsheetMode) {
+function getWeeklyAttendanceByRoom(weekDates, period, spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function saveAttendance(jsonData, spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getInitialData(spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function testGetConfig() {
+function escapeBehaviorHtml_(value) {
+function buildBehaviorRowsHTML_(behaviors) {
+function formatDateThaiShort_(dateStr) {
+function generateBehaviorDocument(payload) {
+function getCleaningConfig() {
+function saveCleaningData(jsonData, spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getCleaningStats(filter, spreadsheetMode = DEFAULT_SPREADSHEET_MODE) {
+function getCleaningAttendanceRange(startDate, endDate) {
+function getCleaningWeeklyStatus(weekDates) {
+function getCleaningDataForEdit(date, classroomId) {
+function getCleaningStudentDetail(studentId, startDate, endDate) {
+function getTeacherSubjectSchedule(teacherEmail, targetDate) {
+function saveSubjectAttendance(jsonPayload) {
+function getSubjectAttendanceRange(teacherIdentifier, startDate, endDate) {
+function normalizeTeacherIdentifier_(value) {
+function getSubjectAttendanceForEdit(date, subjectCode, subjectName, gradeLevel, room) {
+function getSubjectAttendanceSummary(teacherIdentifier, subjectKey) {
+function getTeacherSubjectsList(teacherIdentifier) {
+function getAttendanceSummaryV2(startDate, endDate, period, classroomFilter) {
+function getAttendanceStudentDetail(studentId, startDate, endDate, period) {
+function getWeeklyCheckReport(startDate, endDate, mode, options) {
+function getRiskWeights() {
+function saveRiskWeights(weightsJson) {
+function getStudentRiskAssessment(startDate, endDate, classroomFilter, weightsJson) {
+function getAssessmentHistoryForStudents(weeksBack, endDate) {
+function getBehaviorPeriod_() {
+function normalizeBehaviorStudentId_(studentId) {
+function calculateBehaviorScores_(studentIds) {
+function calculateBehaviorScore_(studentId) {
+function getStudentBehaviorScore(studentId, password) {
+function getBehaviorAlertsSheet_() {
+function sendLineBehaviorAlert_(message) {
+function dailyBehaviorCheck() {
+function getFormattedStudentId_(studentId, classroomId) {
+function getDisciplineSheet(kind) {
+function rowToCaseObj(row) {
+function getDisciplineConfig() {
+function getClassroomAdvisor(classroomId) {
+function getDisciplineViewer_(username) {
+function canAccessDisciplineClassroom_(actor, classroomId) {
+function getDisciplineCaseRecords_() {
+function getDisciplineCases(filter) {
+function getDisciplineCaseDetail(caseId, username) {
+function addDisciplineLog(caseId, action, stageFrom, stageTo, actor, note) {
+function syncDisciplineFromWeekly(startDate, endDate, actor) {
+function advanceDisciplineStage(caseId, newStage, note, actor) {
+function recordSignature(caseId, party, meta) {
+function updateActivityProgress(caseId, itemId, delta) {
+function markActivityResult(caseId, result) {
+function markDocPrinted(caseId, docType) {
+function saveMeetingMeta(caseId, dateStr, timeStr, location) {
+function submitForApproval(caseId, docType) {
+function approveDocument(caseId, decision, note, directorUsername) {
+function getPendingApprovals(directorUsername) {
+function getStudentSelfReport(studentId, password, month) {
+function buildDocStyle() {
+function buildDocWrap(title, body) {
+function buildApprovalBlock(cData) {
+function formatThaiDateLong(ds) {
+function formatSignatureDate(timestamp) {
+function getGarudaHtml(cfg) {
+function getCategoryLabelFromTrigger(trigger) {
+function getCategoryColorFromTrigger(trigger) {
+function buildViolationsHtml(cData) {
+function reserveDocNumber() {
+function ensureDocNo(caseId, docType) {
+function buildSignatureBlock_(title, name, position, signedAt) {
+function buildWarningDocHtml(cData, cfg, advisor) {
+function buildBondDocHtml(cData, cfg, advisor) {
+function buildActivityDocHtml(cData, cfg, advisor) {
+function buildParentNoticeDocHtml(cData, cfg, advisor) {
+function escapeBehaviorDocumentHtml_(value) {
+function getBehaviorRecordsSheet_() {
+function ensureBehaviorDocNo_(caseId) {
+function buildBehaviorRecordDocHtml_(cData, cfg, advisor) {
+function getDisciplineDocHtml(caseId, docType, username) {
+function getStudentRiskHistory(studentId, weeksBack) {
+function getTopAbsentStudents(startDate, endDate, period, limit, spreadsheetMode) {
+function getDashboardStatsSummary(startDate, endDate, selectedPeriods, selectedStatuses, filterLevel) {
+function getStudentReportData(studentId, startDate, endDate, statusFilters, classroomId, periodFilter) {
+function diagnoseSubjectAttendance() {
+function debugSubjectSchedule() {
+function debugCleaningServer() {
+function testGetData() {
+function getSubjectAttendanceSummaryV2(teacherIdentifier, subjectKey, startDate, endDate, classroomFilter) {
+function getSubjectStudentDetail(teacherIdentifier, subjectKey, studentId, startDate, endDate) {
+function formatDateStr(d){
+function saveSubjectAttendance(jp){
+function getTeacherSubjectSchedule(teacherEmail,targetDate){
+function getTeacherSubjectsList(teacherIdentifier){

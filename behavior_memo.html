@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>บันทึกข้อความ - แจ้งพฤติกรรม</title>
+  <style>
+    @page { size: A4; margin: 2cm 2.5cm; }
+    body { font-family: 'TH Sarabun New', 'Sarabun', sans-serif; font-size: 16pt; line-height: 1.5; color: #000; }
+    .memo-title { text-align: center; font-size: 22pt; font-weight: bold; margin-bottom: 16pt; }
+    .memo-table { width: 100%; border-collapse: collapse; font-size: 16pt; margin-bottom: 12pt; }
+    .memo-table td { padding: 2pt 4pt; vertical-align: top; }
+    .memo-table td:first-child { width: 110pt; white-space: nowrap; }
+    .memo-divider { border-top: 1pt solid #000; margin: 8pt 0 14pt; }
+    .indent { text-indent: 2.5em; }
+    .checkbox-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4pt 20pt; margin: 10pt 0 10pt 2.5em; font-size: 15pt; }
+    .signature { text-align: center; margin-top: 40pt; font-size: 16pt; }
+    .line { margin: 4pt 0; }
+  </style>
+</head>
+<body>
+  <div class="memo-title">บันทึกข้อความ</div>
+  <table class="memo-table">
+    <tr><td>ส่วนราชการ</td><td>กลุ่มบริหารกิจการนักเรียน โรงเรียน{{schoolName}}</td></tr>
+    <tr><td>ที่</td><td>{{docNumber}}</td></tr>
+    <tr><td>วันที่</td><td>{{dateThai}}</td></tr>
+    <tr><td>เรื่อง</td><td>แจ้งนักเรียนประพฤติผิดระเบียบของโรงเรียน</td></tr>
+  </table>
+  <div class="memo-divider"></div>
+  <p><strong>เรียน</strong> ครูที่ปรึกษาชั้นมัธยมศึกษาปีที่ {{gradeLevel}}/{{roomNumber}}</p>
+  <p class="indent">
+    ด้วย {{studentPrefix}} {{studentName}} เลขประจำตัว {{studentId}}
+    นักเรียนชั้นมัธยมศึกษาปีที่ {{gradeLevel}}/{{roomNumber}}
+    ซึ่งเป็นนักเรียนในความดูแลของท่าน ได้ประพฤติผิดระเบียบของโรงเรียน
+    เมื่อวันที่ {{dateThai}} เวลา {{time}} น. ในเรื่องต่อไปนี้
+  </p>
+  <div class="checkbox-grid">
+    <div>{{chk_schoolLate}} มาโรงเรียนสายเกินกำหนด</div>
+    <div>{{chk_skip}} หนีเรียน / ออกนอกบริเวณโรงเรียน</div>
+    <div>{{chk_uniform}} แต่งกายหรือทรงผมผิดระเบียบ</div>
+    <div>{{chk_phone}} ใช้โทรศัพท์มือถือในเวลาเรียน</div>
+    <div>{{chk_fight}} ทะเลาะวิวาท / ทำร้ายร่างกายผู้อื่น</div>
+    <div>{{chk_damage}} ทำลายทรัพย์สินของโรงเรียน</div>
+    <div>{{chk_substance}} สูบบุหรี่ / สารเสพติด / สิ่งมึนเมา</div>
+    <div>{{chk_other}} อื่น ๆ {{otherDetail}}</div>
+  </div>
+  <p class="indent">รายละเอียดพฤติกรรมเพิ่มเติม {{behaviorDetail}}</p>
+  <p class="indent">
+    จึงเรียนมาเพื่อโปรดทราบ และดำเนินการว่ากล่าวตักเตือน สอบสวนข้อเท็จจริง
+    พร้อมทั้งรายงานผลการดำเนินการให้กลุ่มบริหารกิจการนักเรียนทราบต่อไป
+  </p>
+  <div class="signature">
+    <div class="line">ลงชื่อ .................................................... ผู้แจ้งพฤติกรรม</div>
+    <div class="line">(..................................................)</div>
+    <div class="line">ตำแหน่ง {{reporterPosition}}</div>
+  </div>
+</body>
+</html>

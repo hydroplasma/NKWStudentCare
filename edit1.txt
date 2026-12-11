@@ -1,0 +1,216 @@
+ตรวจสอบและแก้ไขระบบ NKWStudentCare4.1
+ผมตรวจสอบทั้ง 3 ไฟล์แล้ว พบบั๊กสำคัญ 4 จุดที่ต้องแก้ไข ดังนี้ครับ
+
+🚨 บั๊กที่พบ (สรุป)
+#	ไฟล์	ระดับ	อาการ
+1	Code.gs → getCleaningConfig()	🔴 Critical	ส่ง criteria แบบ hardcode แต่ saveCleaningData() อ่าน max_score จากชีต Cleaning_Criteria ที่ว่างเปล่า → maxTotal = 0 → คะแนนบันทึกเป็น "15/0" → getCleaningStats คำนวณ avgScore = 0 ตลอด
+2	Code.gs → loginTeacher()	🟠 High	ครูธรรมดาที่ไม่มีห้องเรียน (classroom_ids = []) เห็นห้องเรียนทั้งหมด แต่พอ Save จะโดนปฏิเสธ (server-side check) → ขัดแย้งกัน
+3	cleaning.html → loadClassroomOptions()	🟠 High	dropdown แสดงห้องเรียนทั้งหมดให้ทุกคนเห็น (ข้อมูลนักเรียนรั่ว) แม้ครูไม่มีสิทธิ์
+4	cleaning.html → applyPrefill()	🟠 High	ครู director/discipline ที่ classroom_ids = [] โดนบล็อกที่ frontend แต่ backend อนุญาต → ใช้ฟีเจอร์ไม่ได้
+✅ แก้ไข #1 — Code.gs : getCleaningConfig()
+ไฟล์: Code.gs
+
+javascript
+function getCleaningConfig() {
+  try {
+    let classrooms = [];
+    try {
+      const crRes = getClassrooms([]);
+      classrooms = crRes.data || [];
+    } catch (e) { throw new Error("ไม่สามารถเรียก getClassrooms"); }
+
+    let students = {};
+    try {
+      const roomIds = classrooms.map(c => c.id);
+      const stRes = getStudents(roomIds);
+      students = stRes.data || {};
+    } catch (e) { throw new Error("ไม่สามารถเรียก getStudents"); }
+
+    // ✅ FIX #1: โหลด criteria จากชีตจริง (ถ้าว่างให้ init default ลงชีต)
+    //    ทำให้ max_score ที่ saveCleaningData อ่านไปใช้ ตรงกับที่ frontend ส่งมา
+    const criteriaSheet = getOrCreateSheet(CLEANING_SHEET_NAMES.CRITERIA);
+    const critRows = criteriaSheet.getDataRange().getValues();
+    const validRows = critRows.slice(1).filter(r => String(r[0] || '').trim());
+
+    let criteria;
+    if (validRows.length === 0) {
+      const defaults = [
+        ['C1', 'ความสะอาดพื้นและบริเวณโดยรอบ', 10],
+        ['C2', 'การจัดการขยะและถังขยะ', 10],
+        ['C3', 'ความเรียบร้อยของการจัดเก็บอุปกรณ์', 10]
+      ];
+      criteriaSheet.getRange(2, 1, defaults.length, defaults[0].length).setValues(defaults);
+      criteria = defaults.map(r => ({ id: String(r[0]), name: String(r[1]), max_score: Number(r[2]) || 0 }));
+    } else {
+      criteria = validRows.map(r => ({
+        id: String(r[0]).trim(),
+        name: String(r[1]).trim(),
+        max_score: Number(r[2]) || 0
+      }));
+    }
+
+    return createResponse('success', 'Config loaded', { classrooms, students, criteria });
+  } catch (error) {
+    return createResponse('error', error.message, null, error);
+  }
+}
+ทำไมต้องแก้: ก่อนหน้านี้ getCleaningConfig() คืน criteria แบบ hardcode ที่ชื่อ "ความสะอาดพื้นและบริเวณโดยรอบ" แต่ saveCleaningData() ไปนับ maxTotal จากชีต Cleaning_Criteria ซึ่งถูกสร้างเป็น empty (มีแค่ header) → maxTotal = 0 → คะแนนที่บันทึกเป็น "X/0" และสถิติพังทั้งหมด
+
+✅ แก้ไข #2 — Code.gs : loginTeacher()
+ไฟล์: Code.gs
+
+javascript
+function loginTeacher(username, password) {
+  const tSheet = getOrCreateSheet(SHEET_NAMES.TEACHERS);
+  const tData = tSheet.getDataRange().getValues();
+
+  const teacher = tData.slice(1).find(row =>
+    String(row[2] || '').trim() === String(username).trim() &&
+    String(row[3] || '').trim() === String(password).trim() &&
+    String(row[4] || '') === '1'
+  );
+
+  if (!teacher) {
+    return createResponse('error', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', null, { code: 'AUTH_FAILED' });
+  }
+
+  const role = ['director','discipline','council','teacher'].includes(String(teacher[8]||'').toLowerCase())
+    ? String(teacher[8]).toLowerCase() : 'teacher';
+
+  const teacherData = {
+    type: 'teacher',
+    id: String(teacher[0] || '').trim(),
+    name: String(teacher[1] || '').trim(),
+    username: String(teacher[2] || '').trim(),
+    sessionToken: createTeacherSession_(teacher[2]),
+    classroom_ids: teacher[5] ? String(teacher[5]).split(',').map(s => s.trim()) : [],
+    imageUrl: String(teacher[6] || '').trim(),
+    phone: String(teacher[7] || '').trim(),
+    role, roleLabel: ROLE_LABELS[role],
+    permissions: PERMISSIONS[role] || []
+  };
+
+  // ✅ FIX #2: ให้ director/discipline ที่ไม่ผูกห้อง ดูได้ทุกห้อง
+  //           ส่วน teacher ธรรมดาเห็นเฉพาะห้องที่ผูก → ตรงกับ saveAttendance/saveCleaningData
+  const isAdminRole = ['director', 'discipline'].includes(role);
+  const cData = getOrCreateSheet(SHEET_NAMES.CLASSROOMS).getDataRange().getValues();
+  const sData = getOrCreateSheet(SHEET_NAMES.STUDENTS).getDataRange().getValues();
+
+  const classrooms = cData.slice(1)
+    .filter(r => {
+      if (String(r[2]) !== '1') return false;
+      const rid = String(r[0]).trim();
+      if (teacherData.classroom_ids.includes(rid)) return true;
+      return isAdminRole && teacherData.classroom_ids.length === 0;
+    })
+    .map(r => ({ id: String(r[0]).trim(), name: String(r[1]).trim(), status: r[2] }));
+
+  // ✅ FIX #2b: studentCounts ให้สอดคล้องกับ classrooms ที่โหลดมาจริง
+  const roomIdsToLoad = classrooms.map(c => c.id);
+  const studentsByClassroom = {};
+  roomIdsToLoad.forEach(id => {
+    studentsByClassroom[id] = sData.slice(1)
+      .filter(r => String(r[0]).trim() === id && String(r[4]) === '1')
+      .map(r => ({
+        classroom_id: String(r[0]).trim(), student_id: String(r[1]).trim(),
+        no: String(r[2]).trim(), name: String(r[3]).trim(), status: r[4]
+      }));
+  });
+
+  const studentCounts = [];
+  Object.keys(studentsByClassroom).forEach(rid => {
+    studentCounts.push({ room_id: rid, count: studentsByClassroom[rid].length });
+  });
+
+  return createResponse('success', 'Login successful', { teacher: teacherData, classrooms, studentCounts });
+}
+✅ แก้ไข #3 — cleaning.html : เพิ่ม helper + แก้ loadClassroomOptions()
+ไฟล์: cleaning.html — วาง helper นี้ก่อน loadClassroomOptions
+
+javascript
+// ✅ FIX #3: helper กลางสำหรับตรวจสิทธิ์ (frontend) ให้ตรงกับ backend
+function getTeacherAccess() {
+  let teacherData = localStorage.getItem('teacher');
+  if (!teacherData && window.parent) teacherData = window.parent.localStorage.getItem('teacher');
+  const teacher = JSON.parse(teacherData || '{}');
+  const allowed = (Array.isArray(teacher.classroom_ids)
+    ? teacher.classroom_ids
+    : String(teacher.classroom_ids || '').split(','))
+    .map(s => String(s).trim()).filter(Boolean);
+  const role = String(teacher.role || '').toLowerCase();
+  const isAdminRole = ['director', 'discipline'].includes(role);
+  const canAccessAll = isAdminRole && allowed.length === 0;
+  return {
+    teacher,
+    allowed,
+    isAdminRole,
+    canAccess: function (roomId) {
+      return canAccessAll || allowed.includes(String(roomId).trim());
+    }
+  };
+}
+แก้ loadClassroomOptions() ให้เป็น:
+
+javascript
+function loadClassroomOptions() {
+  const sel = $('#input-classroom');
+  sel.find('option:not(:first)').remove();
+  const access = getTeacherAccess();
+
+  (CONFIG.classrooms || []).forEach(c => {
+    if (access.canAccess(c.id)) {
+      sel.append(`<option value="${c.id}">${c.name}</option>`);
+    }
+  });
+}
+ทำไมต้องแก้: ป้องกันครูเห็นห้องเรียน (และรายชื่อนักเรียน) ที่ตัวเองไม่มีสิทธิ์ จริงอยู่ที่ backend บล็อกการบันทึก แต่การเห็นรายชื่อนักเรียนเป็น privacy leak
+
+✅ แก้ไข #4 — cleaning.html : applyPrefill()
+ไฟล์: cleaning.html — แทนที่ฟังก์ชันเดิม:
+
+javascript
+function applyPrefill() {
+  if (!PREFILL.date) return;
+  $("#input-date").val(PREFILL.date);
+
+  if (PREFILL.room) {
+    // ✅ FIX #4: ใช้ helper กลาง → รองรับ director/discipline ที่ classroom_ids = []
+    const access = getTeacherAccess();
+
+    if (!access.canAccess(PREFILL.room)) {
+      Swal.fire({
+        icon: 'error',
+        title: '🔒 ไม่มีสิทธิ์',
+        html: 'คุณไม่ใช่ครูที่ปรึกษาของห้องนี้<br><small class="text-gray-500">เฉพาะครูที่ปรึกษาเท่านั้นที่เช็คเขตพื้นที่ได้</small>',
+        allowOutsideClick: false,
+        confirmButtonText: 'ปิด'
+      }).then(() => {
+        if (window.parent && window.parent.$) window.parent.$('#cleaning-modal').hide();
+      });
+      $("#save-btn").prop('disabled', true).text('🔒 ไม่มีสิทธิ์บันทึก').css('opacity', 0.5);
+      return;
+    }
+
+    // ถ้าเป็นห้องที่ไม่มีสิทธิ์ dropdown จะไม่มี option นี้
+    // แต่ถ้ามีสิทธิ์ก็ต้องมี option อยู่ใน dropdown (เพราะ loadClassroomOptions ถูกเรียกก่อน)
+    $("#input-classroom").val(PREFILL.room).prop('disabled', true).trigger('change');
+    setTimeout(() => loadExistingData(PREFILL.date, PREFILL.room), 300);
+  }
+}
+✅ แก้ไข #5 (Bonus) — Code.gs : เพิ่ม validation ใน saveCleaningData()
+ไฟล์: Code.gs — แทรกหลังบรรทัดตรวจ date:
+
+javascript
+// ✅ FIX #5: validate student_data / scores กันข้อมูลเพี้ยน
+if (!Array.isArray(student_data) || student_data.length === 0) {
+  return createResponse('error', 'ไม่มีข้อมูลนักเรียน', null, { code: 'INVALID_STUDENTS' });
+}
+const badStu = student_data.some(s =>
+  !s || !s.student_id || !['ทำ', 'ไม่ทำ', 'ลา'].includes(String(s.status || ''))
+);
+if (badStu) {
+  return createResponse('error', 'ข้อมูลนักเรียน/สถานะไม่ถูกต้อง', null, { code: 'INVALID_STUDENTS' });
+}
+if (typeof scores !== 'object' || scores === null) {
+  return createResponse('error', 'ข้อมูลคะแนนไม่ถูกต้อง', null, { code: 'INVALID_SCORES' });
+}

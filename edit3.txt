@@ -1,0 +1,374 @@
+# 🛠️ ปรับปรุงเอกสารพฤติกรรมตามรูปแบบใหม่
+
+จากโค้ดที่ส่งมา ผมเห็นโครงสร้างทั้งหมดแล้ว — ต้องปรับ **2 ฟังก์ชันหลัก** ตามที่สั่งครับ
+
+---
+
+## 📋 สรุปงานที่ต้องทำ
+
+| ฟังก์ชันเดิม | เปลี่ยนเป็น |
+|-------------|-------------|
+| `buildWarningDocHtml()` | 📝 **บันทึกข้อความ** แจ้งครูที่ปรึกษา (ตาม template ที่ 1) |
+| `buildParentNoticeDocHtml()` | ✉️ **จดหมายแจ้งผู้ปกครอง** พร้อมตารางพฤติกรรม + ส่วนตอบรับ (ตาม template ที่ 2) |
+
+> ✅ ไม่แตะ `buildBondDocHtml()`, `buildActivityDocHtml()`, `buildBehaviorRecordDocHtml_()` เพราะเป็นเอกสารต่างประเภท
+
+---
+
+## 🔧 ส่วนที่ 1 : แทนที่ `buildWarningDocHtml()` → บันทึกข้อความแจ้งครูที่ปรึกษา
+
+**ลบฟังก์ชัน `buildWarningDocHtml` เดิมทั้งฟังก์ชัน** แล้ววางโค้ดนี้แทน:
+
+```javascript
+function buildWarningDocHtml(cData, cfg, advisor) {
+  const { docNo, docDate } = ensureDocNo(cData.case_id, 'warning');
+
+  // ===== ดึงรายการพฤติกรรมจาก calculateBehaviorScore_ =====
+  let violations = [];
+  try {
+    const scoreResult = calculateBehaviorScore_(cData.student_id);
+    violations = Array.isArray(scoreResult.violations) ? scoreResult.violations : [];
+  } catch (e) { /* ignore */ }
+
+  // ===== จำแนก checkbox อัตโนมัติตาม keyword =====
+  const hasLate = violations.some(v => /สาย/.test(v.type));
+  const hasSkip = violations.some(v => /โดดร่ม|หนีเรียน|ขาดเรียน/.test(v.type));
+  const others = violations.filter(v =>
+    !/สาย|โดดร่ม|หนีเรียน|ขาดเรียน/.test(v.type)
+  );
+  const hasOther = others.length > 0;
+  const chk = (cond) => cond ? '☑' : '☐';
+
+  // ===== วันที่เกิดพฤติกรรมครั้งล่าสุด =====
+  const violationDate = violations.length > 0
+    ? formatThaiDateLong(violations[0].date) : '..........................';
+  const violationTime = '.................';
+
+  // ===== รายละเอียดเพิ่มเติม (ทุก record) =====
+  const extraDetail = violations.length > 0
+    ? violations.map(v =>
+        `• ${formatThaiDateLong(v.date)} : ${escapeBehaviorDocumentHtml_(v.type)} (${v.deduct} คะแนน)`
+      ).join('<br>')
+    : '&nbsp;';
+
+  // ===== ข้อมูลครูที่ปรึกษา =====
+  const gradeRoom = escapeBehaviorDocumentHtml_(cData.classroom_name || '');
+
+  const body = `
+    <div style="font-size: 22pt; font-weight: bold; text-align: center; margin-bottom: 22px;">
+      บันทึกข้อความ
+    </div>
+
+    <table style="width: 100%; font-size: 16pt; line-height: 1.6; border-collapse: collapse;">
+      <tr>
+        <td style="width: 110pt; padding: 2pt 0;">ส่วนราชการ</td>
+        <td>กลุ่มบริหารกิจการนักเรียน โรงเรียน${escapeBehaviorDocumentHtml_(cfg.school_name)}</td>
+      </tr>
+      <tr>
+        <td style="padding: 2pt 0;">ที่</td>
+        <td>${escapeBehaviorDocumentHtml_(docNo)}</td>
+      </tr>
+      <tr>
+        <td style="padding: 2pt 0;">วันที่</td>
+        <td>${formatThaiDateLong(docDate)}</td>
+      </tr>
+      <tr>
+        <td style="padding: 2pt 0;">เรื่อง</td>
+        <td>แจ้งนักเรียนประพฤติผิดระเบียบของโรงเรียน</td>
+      </tr>
+    </table>
+
+    <hr style="border: none; border-top: 1px solid #000; margin: 10px 0 16px;">
+
+    <p style="margin: 6px 0;"><strong>เรียน</strong> ครูที่ปรึกษาชั้น ${gradeRoom}</p>
+
+    <p class="indent">
+      ด้วย ${escapeBehaviorDocumentHtml_(cData.student_name)}
+      เลขประจำตัว ${escapeBehaviorDocumentHtml_(cData.student_id)}
+      นักเรียนชั้น ${gradeRoom}
+      ซึ่งเป็นนักเรียนในความดูแลของท่าน ได้ประพฤติผิดระเบียบของโรงเรียน
+      เมื่อวันที่ ${violationDate} เวลา ${violationTime} น.
+      ในเรื่องต่อไปนี้
+    </p>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4pt 20pt;
+                margin: 10pt 0 10pt 2.5em; font-size: 15pt; line-height: 1.8;">
+      <div>${chk(hasLate)} มาโรงเรียนสายเกินกำหนด</div>
+      <div>${chk(hasSkip)} หนีเรียน / ออกนอกบริเวณโรงเรียน</div>
+      <div>☐ แต่งกายหรือทรงผมผิดระเบียบ</div>
+      <div>☐ ใช้โทรศัพท์มือถือในเวลาเรียน</div>
+      <div>☐ ทะเลาะวิวาท / ทำร้ายร่างกายผู้อื่น</div>
+      <div>☐ ทำลายทรัพย์สินของโรงเรียน</div>
+      <div>☐ สูบบุหรี่ / สารเสพติด / สิ่งมึนเมา</div>
+      <div>${chk(hasOther)} อื่น ๆ ${hasOther ? escapeBehaviorDocumentHtml_(others[0].type) : '....................................'}</div>
+    </div>
+
+    <p class="indent" style="margin-top: 14pt;">
+      รายละเอียดพฤติกรรมเพิ่มเติม<br>
+      <span style="padding-left: 1em; display: block; line-height: 1.7;">${extraDetail}</span>
+    </p>
+
+    <p class="indent">
+      จึงเรียนมาเพื่อโปรดทราบ และดำเนินการว่ากล่าวตักเตือน สอบสวนข้อเท็จจริง
+      พร้อมทั้งรายงานผลการดำเนินการให้กลุ่มบริหารกิจการนักเรียนทราบต่อไป
+    </p>
+
+    <!-- ✅ ลายเซ็น: ผู้แจ้งพฤติกรรม (จัดชิดขวา) -->
+    <div style="display: flex; justify-content: flex-end; margin-top: 45px;">
+      <div style="text-align: center; min-width: 280px;">
+        <div>ลงชื่อ .................................................... ผู้แจ้งพฤติกรรม</div>
+        <div style="margin-top: 4px;">(${escapeBehaviorDocumentHtml_(cfg.discipline_teacher)})</div>
+        <div>ตำแหน่ง หัวหน้างานกิจการนักเรียน</div>
+      </div>
+    </div>
+  `;
+  return buildDocWrap('บันทึกข้อความ - แจ้งพฤติกรรม', body);
+}
+```
+
+---
+
+## 🔧 ส่วนที่ 2 : แทนที่ `buildParentNoticeDocHtml()` → จดหมายผู้ปกครอง + ส่วนตอบรับ
+
+**ลบฟังก์ชันเดิมทั้งฟังก์ชัน** แล้ววางโค้ดนี้แทน:
+
+```javascript
+function buildParentNoticeDocHtml(cData, cfg, advisor) {
+  const { docNo, docDate } = ensureDocNo(cData.case_id, 'parent');
+
+  // ===== 1. ดึงรายการพฤติกรรม + คำนวณคะแนนคงเหลือ =====
+  let violations = [];
+  try {
+    const scoreResult = calculateBehaviorScore_(cData.student_id);
+    violations = Array.isArray(scoreResult.violations) ? scoreResult.violations : [];
+  } catch (e) { /* ignore */ }
+
+  // คำนวณ "คะแนนคงเหลือ" ตามลำดับเวลา (เก่า → ใหม่)
+  const chrono = [...violations].reverse(); // เรียงเก่าไปใหม่
+  let running = 100;
+  const tableRows = chrono.map(v => {
+    running += (v.deduct || 0);
+    return {
+      date: v.date,
+      type: v.type,
+      deduct: Math.abs(v.deduct || 0),
+      remaining: running
+    };
+  });
+  tableRows.reverse(); // แสดงใหม่ → เก่า
+
+  // สร้าง HTML row
+  const filledRows = tableRows.map(r => `
+    <tr>
+      <td style="border: 1px solid #000; padding: 5px 6px; text-align: center;">${formatThaiDateLong(r.date)}</td>
+      <td style="border: 1px solid #000; padding: 5px 6px;">${escapeBehaviorDocumentHtml_(r.type)}</td>
+      <td style="border: 1px solid #000; padding: 5px 6px; text-align: center;">${r.deduct}</td>
+      <td style="border: 1px solid #000; padding: 5px 6px; text-align: center;">${r.remaining}</td>
+    </tr>`).join('');
+
+  // เติมแถวว่างให้ตารางดูเต็ม (ขั้นต่ำ 3 แถว)
+  const emptyCount = Math.max(0, 3 - tableRows.length);
+  const emptyRows = Array(emptyCount).fill(0).map(() => `
+    <tr>
+      <td style="border: 1px solid #000; padding: 8px 6px;">&nbsp;</td>
+      <td style="border: 1px solid #000; padding: 8px 6px;"></td>
+      <td style="border: 1px solid #000; padding: 8px 6px;"></td>
+      <td style="border: 1px solid #000; padding: 8px 6px;"></td>
+    </tr>`).join('');
+
+  // ===== 2. ดึงเกณฑ์ขั้นต่ำจาก Config (ถ้ามี) =====
+  let minScore = '50';
+  try {
+    const cfgSheet = getOrCreateSheet(SHEET_NAMES.CONFIG);
+    cfgSheet.getDataRange().getValues().slice(1).forEach(r => {
+      if (String(r[0] || '').trim() === 'behaviorMinScore') {
+        const v = String(r[1] || '').trim();
+        if (v) minScore = v;
+      }
+    });
+  } catch (e) { /* ignore */ }
+
+  // ===== 3. Actions (auto-check จาก Stage ที่ผ่านมา) =====
+  const hasBond = !!(cData.bond_doc_no);
+  const hasActivity = !!(cData.activity_doc_no);
+  const chk = (cond) => cond ? '☑' : '☐';
+
+  // ===== 4. Meeting info =====
+  const meetingDate = cData.meeting_date
+    ? formatThaiDateLong(cData.meeting_date) : '..........................';
+  const meetingTime = cData.meeting_time || '..............';
+  const meetingLoc = cData.meeting_location || 'ห้องกิจการนักเรียน';
+  const contactPhone = advisor.phone || '.............................';
+
+  const body = `
+    <!-- ✅ ไม่มีชื่อโรงเรียนที่หัวกระดาษ ตามคำสั่ง -->
+    <div style="font-size: 16pt; margin-bottom: 6px;">
+      ที่ ${escapeBehaviorDocumentHtml_(docNo)}
+    </div>
+    <div style="text-align: center; font-size: 16pt; margin-bottom: 18px;">
+      วันที่ ${formatThaiDateLong(docDate)}
+    </div>
+
+    <div style="font-size: 16pt; margin-bottom: 6px;">
+      <strong>เรื่อง</strong> แจ้งพฤติกรรมนักเรียนและเชิญพบเพื่อหาแนวทางแก้ไขร่วมกัน
+    </div>
+    <div style="font-size: 16pt; margin-bottom: 14px;">
+      <strong>เรียน</strong> ผู้ปกครองของ ${escapeBehaviorDocumentHtml_(cData.student_name)}
+    </div>
+
+    <p class="indent">
+      ด้วยกลุ่มบริหารกิจการนักเรียน โรงเรียน${escapeBehaviorDocumentHtml_(cfg.school_name)}
+      ได้ดำเนินงานตามระบบดูแลช่วยเหลือนักเรียน พบว่า
+      ${escapeBehaviorDocumentHtml_(cData.student_name)}
+      เลขประจำตัว ${escapeBehaviorDocumentHtml_(cData.student_id)}
+      นักเรียนชั้น ${escapeBehaviorDocumentHtml_(cData.classroom_name)}
+      ซึ่งเป็นนักเรียนในปกครองของท่าน มีพฤติกรรมไม่พึงประสงค์และประพฤติผิด
+      ระเบียบของโรงเรียน ดังรายละเอียดต่อไปนี้
+    </p>
+
+    <p style="margin-top: 14px;"><strong>๑. บันทึกพฤติกรรมและคะแนนความประพฤติ</strong></p>
+    <table style="width: 100%; border-collapse: collapse; font-size: 14pt; margin: 8px 0;">
+      <thead>
+        <tr style="background: #f2f2f2;">
+          <th style="border: 1px solid #000; padding: 6px; text-align: center; width: 20%;">วัน/เดือน/ปี</th>
+          <th style="border: 1px solid #000; padding: 6px; text-align: center; width: 45%;">รายการพฤติกรรมที่ประพฤติผิดระเบียบ</th>
+          <th style="border: 1px solid #000; padding: 6px; text-align: center; width: 17.5%;">คะแนนที่ถูกตัด</th>
+          <th style="border: 1px solid #000; padding: 6px; text-align: center; width: 17.5%;">คะแนนคงเหลือ</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${filledRows}
+        ${emptyRows}
+      </tbody>
+    </table>
+
+    <p style="font-size: 13pt; margin: 4px 0 14px;">
+      <strong>หมายเหตุ:</strong> นักเรียนมีคะแนนความประพฤติตั้งต้น ๑๐๐ คะแนน
+      (เกณฑ์ขั้นต่ำที่ต้องเข้าค่ายปรับพฤติกรรม คือ ${escapeBehaviorDocumentHtml_(minScore)} คะแนน)
+    </p>
+
+    <p style="margin-top: 14px;"><strong>๒. ผลการสอบสวนเบื้องต้นและการดำเนินการของโรงเรียน</strong></p>
+    <div style="margin: 6px 0 6px 2.5em; line-height: 1.8;">
+      <div>${chk(hasBond)} ว่ากล่าวตักเตือนและทำทัณฑ์บนครั้งที่ ๑</div>
+      <div>${chk(hasActivity)} บำเพ็ญประโยชน์เพื่อส่วนรวม จำนวน ........ ชั่วโมง (รายละเอียด: ........................................................)</div>
+      <div>☑ เชิญผู้ปกครองมารับทราบพฤติกรรมและร่วมวางแผนแก้ไข</div>
+      <div>☐ อื่น ๆ .........................................................................................................................................</div>
+    </div>
+
+    <p class="indent" style="margin-top: 14px;">
+      ในการนี้ ทางโรงเรียนจึงขอเรียนเชิญท่านมาพบกับครูที่ปรึกษาและหัวหน้างานกิจการนักเรียน
+      ในวันที่ ${meetingDate} เวลา ${escapeBehaviorDocumentHtml_(meetingTime)} น.
+      ณ ${escapeBehaviorDocumentHtml_(meetingLoc)}
+      เพื่อร่วมกันปรึกษาหารือและวางแนวทางปรับปรุงพฤติกรรมของนักเรียนให้เหมาะสมต่อไป
+      หากท่านไม่สะดวกในวันและเวลาดังกล่าว กรุณาติดต่อประสานงานได้ที่หมายเลขโทรศัพท์
+      ${escapeBehaviorDocumentHtml_(contactPhone)}
+    </p>
+
+    <p class="indent">จึงเรียนมาเพื่อโปรดทราบและให้ความร่วมมือ</p>
+
+    <!-- ลายเซ็นผู้อำนวยการ -->
+    <div style="text-align: center; margin-top: 30px; margin-left: 50%;">
+      <div>ขอแสดงความนับถือ</div>
+      <div style="margin-top: 30px;">ลงชื่อ .....................................................</div>
+      <div>(${escapeBehaviorDocumentHtml_(cfg.director_name)})</div>
+      <div>${escapeBehaviorDocumentHtml_(cfg.director_position)}</div>
+      <div>โรงเรียน${escapeBehaviorDocumentHtml_(cfg.school_name)}</div>
+    </div>
+
+    <div style="margin-top: 20px; font-size: 14pt;">
+      กลุ่มบริหารกิจการนักเรียน<br>
+      โทร. ${escapeBehaviorDocumentHtml_(contactPhone)}
+    </div>
+
+    <!-- ✅ เส้นตัด + ส่วนตอบรับผู้ปกครอง -->
+    <div style="border-top: 1.5px dashed #000; margin: 35px 0 15px;"></div>
+
+    <div style="text-align: center; font-size: 17pt; font-weight: bold; margin: 10px 0;">
+      ส่วนตอบรับของผู้ปกครอง (กรุณาฉีกส่งคืนครูที่ปรึกษา)
+    </div>
+
+    <p class="indent">
+      ข้าพเจ้า (นาย/นาง/นางสาว) ..............................................................
+      เป็นผู้ปกครองของ ${escapeBehaviorDocumentHtml_(cData.student_name)}
+      นักเรียนชั้น ${escapeBehaviorDocumentHtml_(cData.classroom_name)}
+      ได้รับทราบข้อมูลพฤติกรรมและคะแนนความประพฤติของนักเรียนในปกครองเรียบร้อยแล้ว
+      และขอแจ้งความประสงค์ดังนี้
+    </p>
+
+    <div style="margin: 10px 0 10px 2.5em; line-height: 1.9;">
+      <div>☐ สะดวกมาพบตามวันและเวลาที่โรงเรียนนัดหมาย</div>
+      <div>☐ ไม่สะดวกมาพบในวันดังกล่าว แต่ขอเลื่อนนัดเป็นวันที่ ........ เดือน ........................ พ.ศ. ............</div>
+      <div style="padding-left: 2em;">เวลา .............. น. (เบอร์โทรศัพท์ติดต่อกลับ ....................................................)</div>
+    </div>
+
+    <div style="text-align: center; margin-top: 40px; margin-left: 50%;">
+      <div>ลงชื่อ .................................................... ผู้ปกครอง</div>
+      <div>(..................................................)</div>
+      <div>วันที่ ........ เดือน ........................ พ.ศ. ............</div>
+    </div>
+  `;
+  return buildDocWrap('หนังสือแจ้งผู้ปกครอง', body);
+}
+```
+
+---
+
+## ⚙️ ส่วนที่ 3 : เพิ่ม key `behaviorMinScore` ใน Config (ไม่บังคับ)
+
+หากต้องการให้เกณฑ์ขั้นต่ำเปลี่ยนได้โดยไม่ต้องแก้โค้ด ให้เพิ่มแถวในชีต **Config**:
+
+| A | B |
+|---|---|
+| `behaviorMinScore` | `50` |
+
+ถ้าไม่มี ระบบจะ default เป็น `50` อัตโนมัติ
+
+---
+
+## 📊 เปรียบเทียบผลลัพธ์
+
+### 🗂️ เอกสาร `warning` (เดิม → ใหม่)
+
+| เดิม | ใหม่ |
+|------|------|
+| หนังสือตักเตือน **ถึงนักเรียน** | บันทึกข้อความ **ถึงครูที่ปรึกษา** |
+| มีตราครุฑ + ชื่อโรงเรียนกลาง | ไม่มีตราครุฑ (เป็น memo ราชการ) |
+| เนื้อหาแบบ prose | Checkbox 8 หมวด + รายละเอียดพฤติกรรม |
+| ลงชื่อ ครูที่ปรึกษา | ลงชื่อ **ผู้แจ้งพฤติกรรม** (หัวหน้างานกิจการนักเรียน) |
+
+### ✉️ เอกสาร `parent` (เดิม → ใหม่)
+
+| เดิม | ใหม่ |
+|------|------|
+| จดหมายเชิญประชุมสั้นๆ | จดหมายเต็มรูปแบบ 2 ส่วน |
+| ไม่มีตารางพฤติกรรม | **ตารางบันทึกพฤติกรรม + คะแนนคงเหลือ** |
+| มีชื่อโรงเรียนที่หัวกระดาษ | ✅ **นำออกแล้ว** (เหลือ "ที่ ศธ .../...") |
+| ไม่มี tear-off | ✅ **มีส่วนตอบรับผู้ปกครอง** (ฉีกส่งคืน) |
+| Actions ไม่ชัดเจน | ✅ Auto-check ตาม Stage ที่ผ่านมา |
+
+---
+
+## ✅ สรุปการทำงานอัตโนมัติ
+
+| ฟิลด์ | แหล่งข้อมูล |
+|-------|------------|
+| ตารางพฤติกรรม + คะแนนคงเหลือ | `calculateBehaviorScore_()` → คำนวณ running total |
+| วันที่เกิดเหตุ | `violations[0].date` (ใหม่สุด) |
+| Checkbox หมวด (สาย/หนีเรียน/อื่นๆ) | keyword matching |
+| `☑ ทัณฑ์บน` | `cData.bond_doc_no` มีค่า |
+| `☑ บำเพ็ญประโยชน์` | `cData.activity_doc_no` มีค่า |
+| วัน/เวลา/สถานที่ประชุม | `cData.meeting_date/time/location` |
+| เกณฑ์ขั้นต่ำ | `Config.behaviorMinScore` (default 50) |
+
+---
+
+## 🧪 ทดสอบ
+
+หลังอัปเดตแล้ว ทดสอบโดย:
+1. เปิดเคส Stage ใดก็ได้ → กดปุ่มพิมพ์ **"หนังสือตักเตือน"** → ควรได้ **บันทึกข้อความ** ใหม่
+2. เปิดเคส Stage 4 → กดปุ่มพิมพ์ **"หนังสือแจ้งผู้ปกครอง"** → ควรได้ **จดหมายใหม่** พร้อมตาราง + tear-off
+3. ตรวจสอบว่าตัวเลขคะแนนคงเหลือในตารางคำนวณถูกต้อง (100 → หักตามลำดับ)
+
+---
+
+ถ้ามีจุดไหนต้องการปรับเพิ่ม (เช่น เปลี่ยนจาก `☐` เป็น `[  ]` ตรงๆ, ปรับ layout, หรืออยากให้แสดงเฉพาะ 5 รายการล่าสุด) แจ้งได้เลยครับ 🙌

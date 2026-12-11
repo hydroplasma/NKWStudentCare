@@ -1,0 +1,450 @@
+ดำเนินการแก้ไขตามคำสั่ง
+ผมจะแบ่งเป็น 2 ส่วนคือ (1) เปลี่ยน dropdown เป็นปุ่มใน cleaning.html และ (2) ออกแบบหนังสือแจ้งพฤติกรรมใหม่ 2 แบบ (บันทึกข้อความ + จดหมายผู้ปกครอง)
+
+📌 ส่วนที่ 1 — cleaning.html : เปลี่ยน Dropdown → ปุ่ม
+1.1 แก้ HTML ส่วนเลือกห้องเรียน
+หาโค้ดนี้ (ประมาณบรรทัดที่ 45):
+
+html
+<div>
+  <label class="block text-sm font-semibold text-gray-700 mb-1">🏫 ห้องเรียน</label>
+  <select id="input-classroom" class="w-full bg-white">
+    <option value="">-- เลือกห้องเรียน --</option>
+  </select>
+</div>
+แทนที่ด้วย:
+
+html
+<div>
+  <label class="block text-sm font-semibold text-gray-700 mb-1">🏫 ห้องเรียน</label>
+  <input type="hidden" id="input-classroom" value="">
+  <div id="classroom-buttons" class="flex flex-wrap gap-2 p-2 bg-gray-50 rounded-2xl min-h-[56px]">
+    <span class="text-gray-400 text-sm self-center">-- กำลังโหลด --</span>
+  </div>
+</div>
+1.2 แทนที่ loadClassroomOptions() ด้วย 3 ฟังก์ชันใหม่
+ลบโค้ดเดิม loadClassroomOptions() ทั้งฟังก์ชัน แล้วใส่ชุดนี้แทน:
+
+javascript
+// ✅ แสดงปุ่มห้องเรียนเฉพาะที่มีสิทธิ์
+function loadClassroomButtons() {
+  const container = $('#classroom-buttons');
+  container.empty();
+  const access = getTeacherAccess();
+
+  let count = 0;
+  (CONFIG.classrooms || []).forEach(c => {
+    if (!access.canAccess(c.id)) return;
+    count++;
+    container.append(`
+      <button type="button"
+        class="classroom-btn px-4 py-2 rounded-full border-2 font-semibold text-sm transition-all
+               active:scale-95 bg-gray-50 text-gray-600 border-gray-200
+               hover:bg-blue-50 hover:border-blue-300"
+        data-room-id="${c.id}"
+        onclick="selectClassroom(this)">
+        ${c.name}
+      </button>
+    `);
+  });
+
+  if (count === 0) {
+    container.html('<span class="text-gray-400 text-sm self-center">⚠️ ไม่มีห้องเรียนที่คุณมีสิทธิ์</span>');
+    $('#save-btn').prop('disabled', true).text('🔒 ไม่มีห้องเรียนที่บันทึกได้').css('opacity', 0.5);
+  }
+}
+
+// ✅ เลือกห้องเรียน (toggle active)
+function selectClassroom(btn) {
+  if ($(btn).prop('disabled')) return;
+
+  $('#classroom-buttons .classroom-btn')
+    .removeClass('bg-blue-500 text-white border-blue-500 shadow-md')
+    .addClass('bg-gray-50 text-gray-600 border-gray-200');
+
+  $(btn)
+    .removeClass('bg-gray-50 text-gray-600 border-gray-200')
+    .addClass('bg-blue-500 text-white border-blue-500 shadow-md');
+
+  const roomId = $(btn).data('room-id');
+  $('#input-classroom').val(roomId);
+  loadStudentTable(roomId);
+}
+
+// ✅ แยก logic โหลดตารางนักเรียนออกมา (เดิมอยู่ใน .change())
+function loadStudentTable(roomId) {
+  if (!roomId) {
+    $('#student-table-body').html('<tr><td colspan="4" class="text-center p-6 text-gray-400">กรุณาเลือกห้องเรียน</td></tr>');
+    return;
+  }
+
+  const students = CONFIG.students[roomId] || [];
+  const tbody = $('#student-table-body');
+  tbody.empty();
+
+  if (students.length === 0) {
+    tbody.append('<tr><td colspan="4" class="text-center p-6 text-gray-400">ไม่มีนักเรียนในห้องนี้</td></tr>');
+    return;
+  }
+
+  students.forEach(s => {
+    tbody.append(`
+      <tr class="border-b border-gray-50 hover:bg-blue-50/40">
+        <td class="p-3 text-center text-gray-600">${s.no}</td>
+        <td class="p-3 text-gray-800 font-medium">${s.name}</td>
+        <td class="p-3 text-center align-middle">
+          <input type="hidden" class="student-status-value" data-student-id="${s.student_id}" value="ทำ">
+          <div class="flex gap-1 status-btn-group flex-nowrap w-full">
+            <button type="button" class="status-btn flex-1 py-2 px-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 bg-emerald-500 text-white border-emerald-500 shadow-sm" data-status="ทำ" onclick="selectCleaningStatus(this)">ทำ</button>
+            <button type="button" class="status-btn flex-1 py-2 px-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 bg-gray-50 text-gray-400 border-gray-200 hover:bg-gray-100" data-status="ไม่ทำ" onclick="selectCleaningStatus(this)">ไม่ทำ</button>
+            <button type="button" class="status-btn flex-1 py-2 px-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 bg-gray-50 text-gray-400 border-gray-200 hover:bg-gray-100" data-status="ลา" onclick="selectCleaningStatus(this)">ลา</button>
+          </div>
+        </td>
+        <td class="p-3">
+          <input type="text" class="student-role w-full px-3 py-1.5 border border-gray-200 rounded-xl text-sm bg-white" placeholder="เช่น กวาดพื้น">
+        </td>
+      </tr>
+    `);
+  });
+}
+1.3 ลบ $('#input-classroom').change(...) เดิมทิ้ง
+หาโค้ดนี้และลบทั้งบล็อก:
+
+javascript
+// Load students when classroom changes
+$('#input-classroom').change(function () {
+  const roomId = $(this).val();
+  ...
+});
+(ไม่ต้องใช้แล้ว เพราะ selectClassroom() เรียก loadStudentTable() เอง)
+
+1.4 แก้ $(document).ready() — เปลี่ยนชื่อฟังก์ชันที่เรียก
+หา:
+
+javascript
+loadClassroomOptions();
+แทนด้วย:
+
+javascript
+loadClassroomButtons();
+1.5 แก้ applyPrefill() — ให้ล็อกปุ่มที่เลือก
+แทนที่ฟังก์ชัน applyPrefill() เดิมทั้งหมดด้วย:
+
+javascript
+function applyPrefill() {
+  if (!PREFILL.date) return;
+  $("#input-date").val(PREFILL.date);
+
+  if (PREFILL.room) {
+    const access = getTeacherAccess();
+
+    if (!access.canAccess(PREFILL.room)) {
+      Swal.fire({
+        icon: 'error',
+        title: '🔒 ไม่มีสิทธิ์',
+        html: 'คุณไม่ใช่ครูที่ปรึกษาของห้องนี้<br><small class="text-gray-500">เฉพาะครูที่ปรึกษาเท่านั้นที่เช็คเขตพื้นที่ได้</small>',
+        allowOutsideClick: false,
+        confirmButtonText: 'ปิด'
+      }).then(() => {
+        if (window.parent && window.parent.$) window.parent.$('#cleaning-modal').hide();
+      });
+      $("#save-btn").prop('disabled', true).text('🔒 ไม่มีสิทธิ์บันทึก').css('opacity', 0.5);
+      return;
+    }
+
+    // ✅ เลือกปุ่มของห้องที่ prefill แล้วล็อกทั้งหมด
+    const targetBtn = $(`#classroom-buttons .classroom-btn[data-room-id="${PREFILL.room}"]`);
+    if (targetBtn.length) {
+      selectClassroom(targetBtn[0]);
+    }
+
+    $('#classroom-buttons .classroom-btn')
+      .prop('disabled', true)
+      .addClass('opacity-50 cursor-not-allowed')
+      .removeClass('hover:bg-blue-50 hover:border-blue-300 active:scale-95');
+
+    setTimeout(() => loadExistingData(PREFILL.date, PREFILL.room), 300);
+  }
+}
+💡 ไม่ต้องแก้ save และ loadExistingData เพราะ #input-classroom ยังถูกใช้เป็น hidden input เก็บค่าอยู่
+
+📌 ส่วนที่ 2 — ออกแบบหนังสือแจ้งพฤติกรรมใหม่ (2 แบบ)
+⚠️ หมายเหตุ: ผมไม่เห็นไฟล์ behavior.html หรือฟังก์ชันสร้าง PDF ของเดิมใน Code.gs (ถูกตัดที่ getBehaviorPeriod_())
+จึงขอออกแบบเป็น เทมเพลต HTML พร้อมพิมพ์ ที่มีตัวแปรให้แทนค่า — นำไปวางในฟังก์ชันสร้างเอกสารของท่านได้ทันที
+
+🗂️ ไฟล์ที่ 1: behavior_memo.html (กรณีแจ้งครูที่ปรึกษา)
+html
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>บันทึกข้อความ - แจ้งพฤติกรรม</title>
+  <style>
+    @page { size: A4; margin: 2cm 2.5cm; }
+    body { font-family: 'TH Sarabun New', 'Sarabun', sans-serif; font-size: 16pt; line-height: 1.5; color: #000; }
+    .memo-title { text-align: center; font-size: 22pt; font-weight: bold; margin-bottom: 16pt; }
+    .memo-table { width: 100%; border-collapse: collapse; font-size: 16pt; margin-bottom: 12pt; }
+    .memo-table td { padding: 2pt 4pt; vertical-align: top; }
+    .memo-table td:first-child { width: 110pt; white-space: nowrap; }
+    .memo-divider { border-top: 1pt solid #000; margin: 8pt 0 14pt; }
+    .indent { text-indent: 2.5em; }
+    .checkbox-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4pt 20pt; margin: 10pt 0 10pt 2.5em; font-size: 15pt; }
+    .signature { text-align: center; margin-top: 40pt; font-size: 16pt; }
+    .signature .line { margin: 4pt 0; }
+  </style>
+</head>
+<body>
+  <div class="memo-title">บันทึกข้อความ</div>
+
+  <table class="memo-table">
+    <tr>
+      <td>ส่วนราชการ</td>
+      <td>กลุ่มบริหารกิจการนักเรียน โรงเรียน{{schoolName}}</td>
+    </tr>
+    <tr>
+      <td>ที่</td>
+      <td>{{docNumber}}</td>
+    </tr>
+    <tr>
+      <td>วันที่</td>
+      <td>{{dateThai}}</td>
+    </tr>
+    <tr>
+      <td>เรื่อง</td>
+      <td>แจ้งนักเรียนประพฤติผิดระเบียบของโรงเรียน</td>
+    </tr>
+  </table>
+
+  <div class="memo-divider"></div>
+
+  <p><strong>เรียน</strong> ครูที่ปรึกษาชั้นมัธยมศึกษาปีที่ {{gradeLevel}}/{{roomNumber}}</p>
+
+  <p class="indent">
+    ด้วย {{studentPrefix}} {{studentName}} เลขประจำตัว {{studentId}}
+    นักเรียนชั้นมัธยมศึกษาปีที่ {{gradeLevel}}/{{roomNumber}}
+    ซึ่งเป็นนักเรียนในความดูแลของท่าน ได้ประพฤติผิดระเบียบของโรงเรียน
+    เมื่อวันที่ {{dateThai}} เวลา {{time}} น. ในเรื่องต่อไปนี้
+  </p>
+
+  <div class="checkbox-grid">
+    <div>{{chk_schoolLate}} มาโรงเรียนสายเกินกำหนด</div>
+    <div>{{chk_skip}} หนีเรียน / ออกนอกบริเวณโรงเรียน</div>
+    <div>{{chk_uniform}} แต่งกายหรือทรงผมผิดระเบียบ</div>
+    <div>{{chk_phone}} ใช้โทรศัพท์มือถือในเวลาเรียน</div>
+    <div>{{chk_fight}} ทะเลาะวิวาท / ทำร้ายร่างกายผู้อื่น</div>
+    <div>{{chk_damage}} ทำลายทรัพย์สินของโรงเรียน</div>
+    <div>{{chk_substance}} สูบบุหรี่ / สารเสพติด / สิ่งมึนเมา</div>
+    <div>{{chk_other}} อื่น ๆ {{otherDetail}}</div>
+  </div>
+
+  <p class="indent">
+    รายละเอียดพฤติกรรมเพิ่มเติม {{behaviorDetail}}
+  </p>
+
+  <p class="indent">
+    จึงเรียนมาเพื่อโปรดทราบ และดำเนินการว่ากล่าวตักเตือน สอบสวนข้อเท็จจริง
+    พร้อมทั้งรายงานผลการดำเนินการให้กลุ่มบริหารกิจการนักเรียนทราบต่อไป
+  </p>
+
+  <div class="signature">
+    <div class="line">ลงชื่อ .................................................... ผู้แจ้งพฤติกรรม</div>
+    <div class="line">(..................................................)</div>
+    <div class="line">ตำแหน่ง {{reporterPosition}}</div>
+  </div>
+</body>
+</html>
+🗂️ ไฟล์ที่ 2: behavior_parent_letter.html (จดหมายผู้ปกครอง)
+html
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>จดหมายแจ้งผู้ปกครอง - พฤติกรรม</title>
+  <style>
+    @page { size: A4; margin: 2cm 2.5cm; }
+    body { font-family: 'TH Sarabun New', 'Sarabun', sans-serif; font-size: 16pt; line-height: 1.5; color: #000; }
+    .letterhead { text-align: left; font-size: 16pt; margin-bottom: 6pt; }
+    .date-line { text-align: center; margin: 14pt 0; font-size: 16pt; }
+    .subject-line { margin: 6pt 0; }
+    .indent { text-indent: 2.5em; margin: 6pt 0; }
+    .behavior-table { width: 100%; border-collapse: collapse; font-size: 14pt; margin: 10pt 0; }
+    .behavior-table th, .behavior-table td { border: 1pt solid #000; padding: 4pt 6pt; vertical-align: top; }
+    .behavior-table th { background: #f2f2f2; font-weight: bold; text-align: center; }
+    .behavior-table td.center { text-align: center; }
+    .note { font-size: 13pt; color: #333; margin: 4pt 0 10pt 0; }
+    .action-list { margin: 6pt 0 6pt 2.5em; }
+    .signature { margin-top: 30pt; text-align: center; font-size: 16pt; }
+    .signature .line { margin: 4pt 0; }
+    .footer-block { font-size: 14pt; margin-top: 16pt; }
+    .reply-section { border-top: 1.5pt dashed #000; margin-top: 30pt; padding-top: 10pt; }
+    .reply-title { text-align: center; font-weight: bold; margin-bottom: 10pt; font-size: 16pt; }
+  </style>
+</head>
+<body>
+  <!-- ✅ ไม่มีชื่อโรงเรียนที่หัวกระดาษ ตามที่สั่ง -->
+  <div class="letterhead">ที่ ศธ {{docNumber}}</div>
+
+  <div class="date-line">
+    วันที่ {{dateThai}}
+  </div>
+
+  <div class="subject-line">
+    <strong>เรื่อง</strong> แจ้งพฤติกรรมนักเรียนและเชิญพบเพื่อหาแนวทางแก้ไขร่วมกัน
+  </div>
+
+  <p><strong>เรียน</strong> ผู้ปกครองของ {{studentPrefix}} {{studentName}}</p>
+
+  <p class="indent">
+    ด้วยกลุ่มบริหารกิจการนักเรียน โรงเรียน{{schoolName}} ได้ดำเนินงานตามระบบดูแลช่วยเหลือนักเรียน
+    พบว่า {{studentPrefix}} {{studentName}} เลขประจำตัว {{studentId}}
+    นักเรียนชั้นมัธยมศึกษาปีที่ {{gradeLevel}}/{{roomNumber}}
+    ซึ่งเป็นนักเรียนในปกครองของท่าน มีพฤติกรรมไม่พึงประสงค์และประพฤติผิดระเบียบของโรงเรียน
+    ดังรายละเอียดต่อไปนี้
+  </p>
+
+  <p><strong>๑. บันทึกพฤติกรรมและคะแนนความประพฤติ</strong></p>
+  <table class="behavior-table">
+    <thead>
+      <tr>
+        <th style="width: 18%;">วัน/เดือน/ปี</th>
+        <th style="width: 46%;">รายการพฤติกรรมที่ประพฤติผิดระเบียบ</th>
+        <th style="width: 18%;">คะแนนที่ถูกตัด</th>
+        <th style="width: 18%;">คะแนนคงเหลือ</th>
+      </tr>
+    </thead>
+    <tbody>
+      <!-- {{behaviorRows}} = ใส่ HTML row จาก Code.gs -->
+      {{behaviorRows}}
+    </tbody>
+  </table>
+
+  <p class="note">
+    <strong>หมายเหตุ:</strong> นักเรียนมีคะแนนความประพฤติตั้งต้น ๑๐๐ คะแนน
+    (เกณฑ์ขั้นต่ำที่ต้องเข้าค่ายปรับพฤติกรรม คือ {{minScore}} คะแนน)
+  </p>
+
+  <p><strong>๒. ผลการสอบสวนเบื้องต้นและการดำเนินการของโรงเรียน</strong></p>
+  <div class="action-list">
+    <div>{{chk_warn}} ว่ากล่าวตักเตือนและทำทัณฑ์บนครั้งที่ {{warnCount}}</div>
+    <div>{{chk_community}} บำเพ็ญประโยชน์เพื่อส่วนรวม จำนวน {{communityHours}} ชั่วโมง (รายละเอียด: {{communityDetail}})</div>
+    <div>{{chk_meeting}} เชิญผู้ปกครองมารับทราบพฤติกรรมและร่วมวางแผนแก้ไข</div>
+    <div>{{chk_otherAction}} อื่น ๆ {{otherActionDetail}}</div>
+  </div>
+
+  <p class="indent">
+    ในการนี้ ทางโรงเรียนจึงขอเรียนเชิญท่านมาพบกับครูที่ปรึกษาและหัวหน้างานกิจการนักเรียน
+    ในวันที่ {{meetingDateThai}} เวลา {{meetingTime}} น. ณ ห้องกิจการนักเรียน
+    เพื่อร่วมกันปรึกษาหารือและวางแนวทางปรับปรุงพฤติกรรมของนักเรียนให้เหมาะสมต่อไป
+    หากท่านไม่สะดวกในวันและเวลาดังกล่าว กรุณาติดต่อประสานงานได้ที่หมายเลขโทรศัพท์ {{contactPhone}}
+  </p>
+
+  <p class="indent">จึงเรียนมาเพื่อโปรดทราบและให้ความร่วมมือ</p>
+
+  <div class="signature">
+    <div class="line">ขอแสดงความนับถือ</div>
+    <div class="line" style="margin-top: 30pt;">({{principalName}})</div>
+    <div class="line">ผู้อำนวยการโรงเรียน{{schoolName}}</div>
+  </div>
+
+  <div class="footer-block">
+    กลุ่มบริหารกิจการนักเรียน<br>
+    โทร. {{contactPhone}}
+  </div>
+
+  <!-- ✅ ส่วนตอบรับผู้ปกครอง -->
+  <div class="reply-section">
+    <div class="reply-title">ส่วนตอบรับของผู้ปกครอง (กรุณาฉีกส่งคืนครูที่ปรึกษา)</div>
+
+    <p class="indent">
+      ข้าพเจ้า {{parentPrefix}} {{parentName}} เป็นผู้ปกครองของ
+      {{studentPrefix}} {{studentName}} นักเรียนชั้นมัธยมศึกษาปีที่ {{gradeLevel}}/{{roomNumber}}
+      ได้รับทราบข้อมูลพฤติกรรมและคะแนนความประพฤติของนักเรียนในปกครองเรียบร้อยแล้ว
+      และขอแจ้งความประสงค์ดังนี้
+    </p>
+
+    <div class="action-list">
+      <div>{{chk_confirm}} สะดวกมาพบตามวันและเวลาที่โรงเรียนนัดหมาย</div>
+      <div>{{chk_reschedule}} ไม่สะดวกมาพบในวันดังกล่าว แต่ขอเลื่อนนัดเป็นวันที่ {{rescheduleDateThai}} เวลา {{rescheduleTime}} น. (เบอร์โทรศัพท์ติดต่อกลับ {{parentPhone}})</div>
+    </div>
+
+    <div class="signature" style="margin-top: 20pt;">
+      <div class="line">ลงชื่อ .................................................... ผู้ปกครอง</div>
+      <div class="line">({{parentName}})</div>
+      <div class="line">วันที่ ........ เดือน ........................ พ.ศ. ............</div>
+    </div>
+  </div>
+</body>
+</html>
+🔧 ตัวช่วยสร้าง {{behaviorRows}} ใน Code.gs
+เพิ่มฟังก์ชันนี้ใน Code.gs:
+
+javascript
+/**
+ * สร้าง HTML row สำหรับตารางพฤติกรรมในจดหมายผู้ปกครอง
+ * @param {Array} behaviors - [{date, description, pointsDeducted, remaining}]
+ * @returns {string}
+ */
+function buildBehaviorRowsHTML_(behaviors) {
+  if (!behaviors || behaviors.length === 0) {
+    return '<tr><td colspan="4" style="text-align:center;color:#999;">— ไม่มีรายการ —</td></tr>';
+  }
+  return behaviors.map(b => `
+    <tr>
+      <td class="center">${formatDateThaiShort_(b.date)}</td>
+      <td>${b.description || ''}</td>
+      <td class="center">${b.pointsDeducted != null ? '-' + b.pointsDeducted : ''}</td>
+      <td class="center">${b.remaining != null ? b.remaining : ''}</td>
+    </tr>
+  `).join('');
+}
+
+function formatDateThaiShort_(dateStr) {
+  if (!dateStr) return '';
+  const months = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const d = String(dateStr).split('-');
+  if (d.length !== 3) return dateStr;
+  return `${parseInt(d[2])} ${months[parseInt(d[1])-1]} ${parseInt(d[0])+543}`;
+}
+🧩 ตัวอย่างวิธีใช้ใน Code.gs (ฟังก์ชันสร้างเอกสาร)
+javascript
+function generateBehaviorDocument(payload) {
+  const data = JSON.parse(payload);
+  // data = { mode: 'memo' | 'parent', student, behaviors, ... }
+
+  const template = data.mode === 'memo' ? 'behavior_memo' : 'behavior_parent_letter';
+  const t = HtmlService.createTemplateFromFile(template);
+
+  // แทนค่าตัวแปร
+  t.schoolName       = data.schoolName || '';
+  t.docNumber        = data.docNumber || '............/................';
+  t.dateThai         = data.dateThai || '';
+  t.studentName      = data.student?.name || '';
+  t.studentId        = data.student?.student_id || '';
+  t.studentPrefix    = data.student?.prefix || '';
+  t.gradeLevel       = data.student?.gradeLevel || '';
+  t.roomNumber       = data.student?.roomNumber || '';
+
+  if (data.mode === 'memo') {
+    t.time             = data.time || '';
+    t.reporterPosition = data.reporterPosition || 'ครูที่ปรึกษา';
+    t.behaviorDetail   = data.behaviorDetail || '';
+    t.otherDetail      = data.otherDetail || '';
+    // checkbox แบบ HTML: ถ้าติ๊กให้แทน '☑' ถ้าไม่ติ๊กแทน '☐'
+    t.chk_schoolLate   = data.categories?.schoolLate ? '☑' : '☐';
+    t.chk_skip         = data.categories?.skip ? '☑' : '☐';
+    // ... (ทำต่อให้ครบทุกช่อง)
+  } else {
+    t.behaviorRows     = buildBehaviorRowsHTML_(data.behaviors);
+    t.minScore         = data.minScore ?? 50;
+    t.meetingDateThai  = data.meetingDateThai || '';
+    t.meetingTime      = data.meetingTime || '';
+    t.contactPhone     = data.contactPhone || '';
+    t.principalName    = data.principalName || '';
+    // checkbox / สถานะการดำเนินการ
+    t.chk_warn         = data.actions?.warn ? '☑' : '☐';
+    t.warnCount        = data.actions?.warnCount || '';
+    // ... ฯลฯ
+  }
+
+  return t.evaluate().getContent(); // คืน HTML
+}
