@@ -495,10 +495,8 @@ function refreshTeacherAvatar(teacher) {
       }
 
       const nextUrl = String(res.data || '').trim();
-      if (nextUrl) {
-        teacher.imageUrl = nextUrl;
-        localStorage.setItem('teacher', JSON.stringify(teacher));
-      }
+      teacher.imageUrl = nextUrl;
+      localStorage.setItem('teacher', JSON.stringify(teacher));
       renderAvatar(teacher);
     })
     .withFailureHandler(function (error) {
@@ -703,25 +701,37 @@ function activateTab(tabId) {
 function renderAvatar(user) {
   const $img = $("#user-avatar-img");
   const $emoji = $("#user-avatar-emoji");
+  const fallbackEmoji = user && user.role === 'student' ? '🎓' : '👨‍🏫';
   const cleanUrl = user && user.imageUrl ? String(user.imageUrl).trim() : "";
+
+  $img.off('load error');
 
   if (!cleanUrl) {
     $img.attr('src', '').addClass('hidden');
-    $emoji.removeClass('hidden').text(user && user.role === 'student' ? '🎓' : '👨‍🏫');
+    $emoji.removeClass('hidden').text(fallbackEmoji);
     return;
   }
 
   $img
-    .off('load error')
     .on('load', function () {
       $(this).removeClass('hidden');
       $emoji.addClass('hidden');
     })
     .on('error', function () {
       $(this).addClass('hidden');
-      $emoji.removeClass('hidden').text(user && user.role === 'student' ? '🎓' : '👨‍🏫');
+      $emoji.removeClass('hidden').text(fallbackEmoji);
     })
     .attr('src', cleanUrl);
+
+  if ($img[0].complete) {
+    if ($img[0].naturalWidth > 0) {
+      $img.removeClass('hidden');
+      $emoji.addClass('hidden');
+    } else {
+      $img.addClass('hidden');
+      $emoji.removeClass('hidden').text(fallbackEmoji);
+    }
+  }
 }
 
 function openMoreSheet() {
